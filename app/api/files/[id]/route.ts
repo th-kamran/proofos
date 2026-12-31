@@ -7,6 +7,6 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   if (!f) return new Response('Not found', { status: 404 });
   return new Response(new Uint8Array(f.data), { headers: {
     'Content-Type': f.mime, 'Content-Disposition': `${IMAGE.includes(f.mime) ? 'inline' : 'attachment'}; filename*=UTF-8''${encodeURIComponent(f.name)}`,
-    'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable',
+    'Content-Security-Policy': "default-src 'none'; sandbox", 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'private, max-age=31536000, immutable', Vary: 'Cookie',
   } });
 }

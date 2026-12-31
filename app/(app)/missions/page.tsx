@@ -7,7 +7,7 @@ import { DayReport } from '@/components/report.tsx';
 import { Empty, Legend, Section, Strip } from '@/components/ui.tsx';
 import { LockPlan } from './lock.tsx';
 import { requireUser } from '@/lib/session.ts';
-import { getDay, getGoals, getReport, getSlips, unfinished } from '@/lib/queries.ts';
+import { getDay, getGoals, getReport, getSlips, repeatable, unfinished } from '@/lib/queries.ts';
 import { capacityOf, LIMITS } from '@/lib/ops.ts';
 import { between, clock, isDay, mins, nice, shift, today } from '@/lib/dates.ts';
 import { hasProof } from '@/lib/score.ts';
@@ -19,7 +19,7 @@ export const metadata: Metadata = { title: 'Daily Missions' };
 export default async function Missions({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const u = await requireUser(), now = today(), ask = (await searchParams).date, date = isDay(ask) && ask <= shift(now, 7) ? ask : now;
   const ahead = between(now, date), canPlan = ahead >= 0;
-  const [{ day, tasks }, goals, back, recent, slips] = await Promise.all([getDay(u.id, date), getGoals(u.id), canPlan ? unfinished(u.id, date) : [], getReport(u.id, shift(now, -29), now), ahead <= 0 ? getSlips(u.id, date) : []]);
+  const [{ day, tasks }, goals, back, again, recent, slips] = await Promise.all([getDay(u.id, date), getGoals(u.id), canPlan ? unfinished(u.id, date) : [], canPlan ? repeatable(u.id, date) : [], getReport(u.id, shift(now, -29), now), ahead <= 0 ? getSlips(u.id, date) : []]);
   const locked = !!day.committed_at, closed = !!day.closed_at, options = goalOptions(goals), view = tasks.map(t => taskView(t, goals));
   const plan = view.filter(t => !t.late), late = view.filter(t => t.late), done = plan.filter(t => t.status === 'completed'), total = plan.reduce((a, t) => a + t.est_minutes, 0), cap = capacityOf(u.settings);
   const challenge = canPlan && !locked ? challengePlan(plan, recent) : [];
@@ -52,6 +52,7 @@ export default async function Missions({ searchParams }: { searchParams: Promise
         </Form></Section>
         <Section title="Tasks" aside={<TaskDialog date={date} goals={options} hasMain={plan.some(t => t.is_main)} label="Add a task" className="btn btn-main" />}>
           {plan.length ? <ul className="rows">{plan.map(t => <TaskCard key={t.id} t={t} date={date} goals={options} open={false} live={false} draft />)}</ul> : <Empty>Add the main mission first. Three to five tasks that you finish are worth more than ten you do not.</Empty>}
+          {again.length > 0 && <div className="mt-6 grid gap-3"><h3>Repeat from earlier days</h3><div className="flex flex-wrap gap-2">{again.map(t => <Do key={t.id} op="repeatTask" values={{ id: t.id, date }} busy="Adding">{t.title}</Do>)}</div></div>}
         </Section>
         {back.length > 0 && <Section title="Unfinished from earlier days"><ul className="rows">{back.map(t => <li key={t.id} className="flex flex-wrap items-center justify-between gap-3 py-3"><p>{t.title}<span className="block text-sm text-muted">{PRIORITY[t.priority]} from {nice(t.date)}{t.carried > 0 && `, already moved ${t.carried} ${t.carried === 1 ? 'time' : 'times'}`}</span></p><div className="flex flex-wrap gap-2"><Do op="carryTask" values={{ id: t.id, date }} busy="Adding">Add to this plan</Do>{t.date < now && <Confirm op="letGo" values={{ id: t.id }} label="Let it go" question="It stops appearing here. The day it was missed keeps its record." yes="Let it go"><label className="label">Why?<input name="reason" className="field" required minLength={5} maxLength={300} autoComplete="off" /></label></Confirm>}</div></li>)}</ul></Section>}
         <Section title="Lock the plan" className="panel">

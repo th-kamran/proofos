@@ -32,7 +32,8 @@ const ops: Record<string, (u: Row, f: Row, fd: FormData) => Promise<string | voi
   saveTask: async (u, f) => { await O.saveTask(u.id, f.date, f, f.id || undefined); return 'Task saved.'; },
   deleteTask: async (u, f) => { await O.deleteTask(u.id, f.id); },
   carryTask: async (u, f) => { await O.carryTask(u.id, f.id, f.date); return 'Added to this plan.'; },
-  letGo: async (u, f) => { await O.letGo(u.id, f.id, f.reason); },
+  repeatTask: async (u, f) => { await O.repeatTask(u.id, f.id, f.date); return 'Added to this plan.'; },
+  letGo: async (u, f) => { await O.letGo(u.id, f.id, f.reason); return 'Let go. The day it was missed keeps its record.'; },
   savePlan: async (u, f, fd) => { await O.savePlan(u.id, f.date, { outcomes: fd.getAll('outcome'), commitments: f.commitments }); return 'Outcomes saved.'; },
   lockPlan: async (u, f, fd) => {
     await O.savePlan(u.id, f.date, { outcomes: fd.getAll('outcome'), commitments: f.commitments });

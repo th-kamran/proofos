@@ -9,8 +9,14 @@ export const getDay = async (uid: string, date: string) => {
 };
 export const getSlips = (uid: string, date: string) => q(`select x.id, x.kind, x.what, x.minutes, x.planned_minutes, x.why, t.title as avoided, ${REMOVABLE} as removable from distractions x left join tasks t on t.user_id = x.user_id and t.id = x.avoided_task_id where x.user_id = $1 and x.date = $2 order by x.created_at`, [uid, date]);
 export const unfinished = (uid: string, before: string) => q(`select t.id, t.date, t.title, t.priority, t.category, t.carried from tasks t
-  where t.user_id = $1 and t.date < $2 and t.date >= $3 and t.status = 'planned' and t.drop_reason is null
-    and not exists (select 1 from tasks x where x.user_id = t.user_id and x.origin_id = t.id) order by t.date desc, t.priority limit 12`, [uid, before, shift(before, -14)]);
+  where t.user_id = $1 and t.date < $2 and t.date >= $3 and t.status = 'planned' and t.drop_reason is null and not t.self_report_ok
+    and not exists (select 1 from tasks x where x.user_id = t.user_id and (x.origin_id = t.id or (lower(x.title) = lower(t.title) and x.date > t.date))) order by t.date desc, t.priority limit 8`, [uid, before, shift(before, -14)]);
+/** Routines, and finished work that was planned more than once in two weeks, unless this day's plan already has them. */
+export const repeatable = (uid: string, date: string) => q(`select l.id, l.title, l.category, l.est_minutes from (
+    select distinct on (lower(t.title)) t.id, t.title, t.category, t.est_minutes, t.self_report_ok, t.status, count(*) over (partition by lower(t.title)) as times
+    from tasks t where t.user_id = $1 and t.date < $2 and t.date >= $3 and t.drop_reason is null order by lower(t.title), t.date desc) l
+  where (l.self_report_ok or (l.times > 1 and l.status = 'completed')) and not exists (select 1 from tasks p where p.user_id = $1 and p.date = $2 and lower(p.title) = lower(l.title))
+  order by l.times desc, l.title limit 6`, [uid, date, shift(date, -14)]);
 
 export type EvidenceFilter = { task?: string; search?: string; category?: string; kind?: string; status?: string; from?: string; to?: string; page?: number; limit?: number };
 export const PAGE = 40;

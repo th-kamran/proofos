@@ -81,12 +81,21 @@ export const deleteTask = (uid: string, id: unknown) => tx(async t => {
   if (day.committed_at) throw new UserError('The plan is locked. A commitment cannot be deleted after the fact.');
   await t('delete from tasks where user_id = $1 and id = $2', [uid, task.id]);
 });
+/** A new copy of an earlier task. A goal that has been closed since then is left out. */
+const copyTo = (uid: string, date: string, old: Record<string, unknown>) => saveTask(uid, date, { ...old, is_main: false, goal_id: old.goal_status === 'active' ? old.goal_id : null });
+const EARLIER = `select t.*, d.closed_at, g.status as goal_status from tasks t join days d on d.user_id = t.user_id and d.date = t.date left join goals g on g.id = t.goal_id where t.user_id = $1 and t.id = $2`;
+/** Plans an earlier task again, for routines and work that comes back every day. */
+export async function repeatTask(uid: string, id: unknown, date: unknown) {
+  const d = Day.parse(date), [old] = await q(EARLIER, [uid, Id.parse(id)]);
+  if (!old || old.date >= d) throw new UserError('That task cannot be repeated on this day.');
+  await copyTo(uid, d, old);
+}
 /** Copies an unfinished task from an earlier day into an open plan and remembers how often it has moved. */
 export async function carryTask(uid: string, id: unknown, date: unknown) {
-  const d = Day.parse(date), [old] = await q('select t.*, d.closed_at from tasks t join days d on d.user_id = t.user_id and d.date = t.date where t.user_id = $1 and t.id = $2', [uid, Id.parse(id)]);
+  const d = Day.parse(date), [old] = await q(EARLIER, [uid, Id.parse(id)]);
   if (!old || old.status === 'completed' || old.date >= d) throw new UserError('That task cannot be moved.');
   if ((await q('select 1 from tasks where user_id = $1 and origin_id = $2', [uid, old.id])).length) throw new UserError('That task is already planned again.');
-  const next = await saveTask(uid, d, { ...old, is_main: false });
+  const next = await copyTo(uid, d, old);
   await q('update tasks set origin_id = $3, carried = $4 where user_id = $1 and id = $2', [uid, next, old.id, old.carried + 1]);
 }
 /** Lets go of an unfinished task for good. The day it was missed keeps its record. */

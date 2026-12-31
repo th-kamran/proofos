@@ -1,19 +1,20 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
 process.env.PROOFOS_DATA = 'memory://'; delete process.env.DATABASE_URL;
-const { q } = await import('../lib/db.ts'), A = await import('../lib/auth.ts'), O = await import('../lib/ops.ts');
+const { q } = await import('../lib/db.ts'), A = await import('../lib/auth.ts'), O = await import('../lib/ops.ts'), Q = await import('../lib/queries.ts');
 const { today, shift } = await import('../lib/dates.ts'), { isPublicIp, isSignIn, parseLink } = await import('../lib/linkcheck.ts');
 
 const T = today();
 const task = (o = {}) => ({ title: 'Units and dimensions', done_definition: 'Solve 20 numericals and list mistakes', category: 'academics', priority: 0, est_minutes: 60, is_main: true, ...o });
 const review = { sleep_hours: 8, distracted: 'Nothing', achievement: 'Finished the set', change: 'Start earlier', unfinished: 'Ran out of time' };
 const png = (n: number) => ({ name: 'a.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, n]) });
-let a: string, b: string;
+let a: string, b: string, c: string;
 before(async () => {
   process.env.SIGNUP_CODE = 'letmein';
   a = (await A.userForToken(await A.signUp({ email: 'A@test.dev', password: 'correct horse', name: 'A', code: '' })))!.id;
   await assert.rejects(A.signUp({ email: 'b@test.dev', password: 'correct horse', name: 'B', code: 'no' }), /private/);
   b = (await A.userForToken(await A.signUp({ email: 'b@test.dev', password: 'correct horse', name: 'B', code: 'letmein' })))!.id;
+  c = (await A.userForToken(await A.signUp({ email: 'c@test.dev', password: 'correct horse', name: 'C', code: 'letmein' })))!.id;
 });
 
 test('login: right, wrong, locked out, signed out', async () => {
@@ -74,6 +75,20 @@ test('forgotten days are scored as they stand, and unfinished work can move once
   await assert.rejects(O.removeDistraction(a, slip.id)); await q(`update distractions set created_at = now() - interval '2 hours' where id = $1`, [slip.id]);
   await assert.rejects(O.removeDistraction(b, slip.id), /stays in the record/); await q('update distractions set date = $2 where id = $1', [slip.id, T]); await O.removeDistraction(b, slip.id);
   await O.carryTask(b, o.id, T); assert.equal((await O.dayTasks(b, T))[0].carried, 1); await assert.rejects(O.carryTask(b, o.id, T), /already planned/);
+});
+test('only the latest attempt is offered again, and routines repeat instead of carrying over', async () => {
+  const add = (back: number, title: string, category: string, status: string, routine = false) => q(`insert into tasks (user_id, date, category, priority, title, done_definition, est_minutes, status, self_report_ok) values ($1,$2,$3,2,$4,'Done the way it was written',20,$5,$6) returning id`, [c, shift(T, -back), category, title, status, routine]);
+  for (const back of [1, 2, 3, 4]) await q('insert into days (user_id, date) values ($1,$2)', [c, shift(T, -back)]);
+  await add(4, 'Post a listing', 'business', 'planned'); const [latest] = await add(2, 'post a listing', 'business', 'planned');
+  await add(3, 'Solve paper one', 'academics', 'planned'); await add(1, 'Solve paper one', 'academics', 'completed');
+  const [routine] = await add(1, 'Clean desk', 'discipline', 'planned', true);
+  assert.deepEqual((await Q.unfinished(c, T)).map(t => t.id), [latest.id]);
+  assert.deepEqual((await Q.repeatable(c, T)).map(t => t.title), ['Solve paper one', 'Clean desk']);
+  await assert.rejects(O.repeatTask(a, routine.id, T), /cannot be repeated/);
+  await O.repeatTask(c, routine.id, T); const [copy] = await O.dayTasks(c, T); assert.equal(copy.title, 'Clean desk'); assert.equal(copy.carried, 0); assert.equal(copy.self_report_ok, true);
+  assert.deepEqual((await Q.repeatable(c, T)).map(t => t.title), ['Solve paper one']);
+  await O.letGo(c, latest.id, 'Not worth the time now'); assert.equal((await Q.unfinished(c, T)).length, 0);
+  assert.equal((await O.dayTasks(c, shift(T, -2))).length, 1);
 });
 test('a timer survives midnight, but one left on for hours counts as zero', async () => {
   const d = shift(T, -1);

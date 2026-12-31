@@ -9,6 +9,7 @@ import { CATEGORIES, hasProof, type Category } from '@/lib/score.ts';
 import { KINDS, STATUS } from '@/lib/labels.ts';
 import { clock, dayOf, isDay, nice, shift, today } from '@/lib/dates.ts';
 import type { Row } from '@/lib/db.ts';
+import { Filters } from './filters.tsx';
 export const metadata: Metadata = { title: 'Evidence Vault' };
 const FULL = { day: 'numeric', month: 'short', year: 'numeric' } as const, SPANS = [7, 30, 90, 365];
 
@@ -39,10 +40,12 @@ async function Search({ uid, get }: { uid: string; get: (k: string) => string })
   const select = (name: string, label: string, value: string, all: Record<string, string>, cls = '') => <label className={`label ${cls}`}>{label}<select name={name} className="field" defaultValue={value}><option value="">All</option>{Object.entries(all).map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select></label>;
   return <>
     {task ? <p className="flex flex-wrap items-center gap-4"><span>Evidence for one task{rows[0] && `: ${rows[0].task_title}`}</span><Link href="/evidence" className="btn">Show everything</Link></p>
-      : <form key={JSON.stringify(f)} className="grid grid-cols-2 items-end gap-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
-        <label className="label col-span-2 lg:col-span-1">Search<input name="q" type="search" className="field" defaultValue={f.search} maxLength={100} placeholder="Numericals, invoice, EV-2027-0012" /></label>
-        {select('area', 'Area', f.category, CATEGORIES)}{select('type', 'Type', f.kind, KINDS)}{select('status', 'Verification', f.status, STATUS, 'col-span-2 lg:col-span-1')}
-        <label className="label">From<input name="from" type="date" className="field" defaultValue={f.from} /></label><label className="label lg:col-span-2">To<input name="to" type="date" className="field" defaultValue={f.to} /></label>
+      : <form key={JSON.stringify(f)} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-3 gap-y-4 lg:gap-x-4 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.3fr)]">
+        <label className="label">Search<input name="q" type="search" className="field" defaultValue={f.search} maxLength={100} placeholder="Numericals, invoice, EV-2027-0012" /></label>
+        <Filters active={!!(f.category || f.kind || f.status || f.from || f.to)}>
+          {select('area', 'Area', f.category, CATEGORIES)}{select('type', 'Type', f.kind, KINDS)}{select('status', 'Verification', f.status, STATUS, 'col-span-2 lg:col-span-1')}
+          <label className="label">From<input name="from" type="date" className="field" defaultValue={f.from} /></label><label className="label lg:col-span-2">To<input name="to" type="date" className="field" defaultValue={f.to} /></label>
+        </Filters>
         <button className="btn col-span-2 lg:col-span-1 lg:justify-self-start">Search</button>
       </form>}
     <div><p className="text-muted">{total} {total === 1 ? 'item' : 'items'}{filtered && !task && <> match. <Link href="/evidence" className="link">Clear the search</Link></>}</p>
