@@ -1,0 +1,15 @@
+import type { NextConfig } from 'next';
+const headers = [
+  { key: 'X-Content-Type-Options', value: 'nosniff' }, { key: 'Referrer-Policy', value: 'same-origin' }, { key: 'X-Robots-Tag', value: 'noindex' },
+  { key: 'Content-Security-Policy', value: "frame-ancestors 'none'; object-src 'none'; base-uri 'self'; form-action 'self'" },
+];
+export default {
+  serverExternalPackages: ['@electric-sql/pglite', 'pg'],
+  outputFileTracingExcludes: { '/**': ['node_modules/@electric-sql/**'] }, // the embedded database is only for local use
+  experimental: { serverActions: { bodySizeLimit: '4.3mb' }, agentUpgrade: false },
+  turbopack: { root: import.meta.dirname },
+  poweredByHeader: false,
+  devIndicators: false,
+  agentRules: false, // do not let the dev server write instruction files into the project
+  headers: async () => [{ source: '/:path*', headers }],
+} satisfies NextConfig;

@@ -1,0 +1,82 @@
+import { q, type Row } from './db.ts';
+import { dayTasks, REMOVABLE, TASKS } from './ops.ts';
+import { range, shift } from './dates.ts';
+import { CATEGORIES, hasProof, type Category } from './score.ts';
+
+export const getDay = async (uid: string, date: string) => {
+  const [[day], tasks] = await Promise.all([q('select * from days where user_id = $1 and date = $2', [uid, date]), dayTasks(uid, date)]);
+  return { day: (day ?? { date, outcomes: [], commitments: '' }) as Row, tasks };
+};
+export const getSlips = (uid: string, date: string) => q(`select x.id, x.kind, x.what, x.minutes, x.planned_minutes, x.why, t.title as avoided, ${REMOVABLE} as removable from distractions x left join tasks t on t.user_id = x.user_id and t.id = x.avoided_task_id where x.user_id = $1 and x.date = $2 order by x.created_at`, [uid, date]);
+export const unfinished = (uid: string, before: string) => q(`select t.id, t.date, t.title, t.priority, t.category, t.carried from tasks t
+  where t.user_id = $1 and t.date < $2 and t.date >= $3 and t.status = 'planned' and t.drop_reason is null
+    and not exists (select 1 from tasks x where x.user_id = t.user_id and x.origin_id = t.id) order by t.date desc, t.priority limit 12`, [uid, before, shift(before, -14)]);
+
+export type EvidenceFilter = { task?: string; search?: string; category?: string; kind?: string; status?: string; from?: string; to?: string; page?: number; limit?: number };
+export const PAGE = 40;
+export async function findEvidence(uid: string, f: EvidenceFilter) {
+  const p: unknown[] = [uid], w = ['e.user_id = $1'], add = (sql: string, v: unknown) => { p.push(v); w.push(sql.replaceAll('?', '$' + p.length)); };
+  if (f.search) add(`(e.code ilike ? or e.description ilike ? or e.body ilike ? or t.title ilike ? or coalesce(e.url, '') ilike ?)`, `%${f.search.slice(0, 100).replace(/[\\%_]/g, '\\$&')}%`);
+  if (f.task) add('e.task_id = ?', f.task);
+  if (f.category) add('e.category = ?', f.category);
+  if (f.kind) add('e.kind = ?', f.kind);
+  if (f.status) add('e.status = ?', f.status);
+  if (f.from) add('e.date >= ?', f.from);
+  if (f.to) add('e.date <= ?', f.to);
+  const from = `from evidence e left join tasks t on t.user_id = e.user_id and t.id = e.task_id left join days d on d.user_id = t.user_id and d.date = t.date left join files f on f.user_id = e.user_id and f.id = e.file_id where ${w.join(' and ')}`;
+  const [rows, [{ n }]] = await Promise.all([
+    q(`select e.id, e.code, e.date, e.category, e.kind, e.description, e.body, e.url, e.file_id, e.status, e.status_note, e.after_close, e.submitted_at, t.title as task_title, t.date as task_date, d.closed_at is not null and not e.after_close as locked, f.name as file_name, f.mime, f.size ${from} order by e.date desc, e.submitted_at desc limit ${Math.floor(f.limit ?? PAGE)} offset ${PAGE * Math.max(0, Math.floor(f.page || 0))}`, p),
+    q(`select count(*)::int as n ${from}`, p),
+  ]);
+  return { rows, total: n as number };
+}
+export const recentWins = (uid: string, from: string, limit: number) => q(`select x.id, x.title, x.date, x.category, x.level from (${TASKS} where t.user_id = $1 and t.date >= $2 and t.status = 'completed') x where x.level in ('attached','independently_verifiable') order by x.completed_at desc limit ${limit}`, [uid, from]);
+
+export async function getGoals(uid: string) {
+  const [goals, updates, work] = await Promise.all([
+    q(`select * from goals where user_id = $1 order by array_position(array['academics','business','health','discipline'], category), due_date, created_at, title`, [uid]),
+    q('select goal_id, value, note, date from goal_updates where user_id = $1 order by date, created_at', [uid]),
+    q(`select x.goal_id, count(*)::int as planned, count(*) filter (where x.status = 'completed')::int as done, count(*) filter (where x.status = 'completed' and x.level in ('attached','independently_verifiable'))::int as proven from (${TASKS} where t.user_id = $1 and t.goal_id is not null and t.drop_reason is null) x group by x.goal_id`, [uid]),
+  ]);
+  const by = new Map(goals.map(g => [g.id, g]));
+  for (const g of goals) Object.assign(g, { planned: 0, done: 0, proven: 0, updates: updates.filter(u => u.goal_id === g.id) });
+  for (const w of work) for (let g = by.get(w.goal_id), i = 0; g && i < 4; g = by.get(g.parent_id), i++) { g.planned += w.planned; g.done += w.done; g.proven += w.proven; } // work counts for every goal above it
+  for (const g of goals) {
+    g.current = g.updates.at(-1)?.value ?? g.metric_start;
+    g.progress = g.metric_name ? Math.max(0, Math.min(1, (g.current - g.metric_start) / (g.metric_target - g.metric_start))) : null;
+    const chain = []; for (let x = by.get(g.parent_id), i = 0; x && i < 4; x = by.get(x.parent_id), i++) chain.unshift(x.title);
+    g.chain = chain;
+  }
+  return goals;
+}
+
+export type Report = Awaited<ReturnType<typeof getReport>>;
+/** Everything the analytics, the pattern findings and the coach know about a period. Nothing here is estimated or filled in. */
+export async function getReport(uid: string, from: string, to: string) {
+  const [days, tasks, distractions, [ev]] = await Promise.all([
+    q('select * from days where user_id = $1 and date between $2 and $3 order by date', [uid, from, to]),
+    q(`${TASKS} where t.user_id = $1 and t.date between $2 and $3 and t.drop_reason is null order by t.date, t.priority`, [uid, from, to]),
+    q('select x.*, t.title as avoided, t.category as avoided_category from distractions x left join tasks t on t.user_id = x.user_id and t.id = x.avoided_task_id where x.user_id = $1 and x.date between $2 and $3 order by x.date desc, x.created_at desc', [uid, from, to]),
+    q(`select count(*)::int as n, count(*) filter (where status = 'independently_verifiable')::int as verifiable, count(*) filter (where status = 'self_reported')::int as self_reported from evidence where user_id = $1 and date between $2 and $3`, [uid, from, to]),
+  ]);
+  const locked = new Map(days.filter(d => d.committed_at).map(d => [d.date, d]));
+  const committed = tasks.filter(t => locked.has(t.date) && !t.late), settled = committed.filter(t => locked.get(t.date)?.closed_at), done = committed.filter(t => t.status === 'completed');
+  const perDay = range(from, to).map(date => {
+    const ts = committed.filter(t => t.date === date), fin = ts.filter(t => t.status === 'completed'), d = locked.get(date);
+    return { date, planned: ts.length, proven: fin.filter(t => hasProof(t as any)).length, claimed: fin.filter(t => !hasProof(t as any)).length, open: ts.length - fin.length, score: (d?.score?.total ?? null) as number | null, outcome: (d?.outcome ?? null) as string | null, locked: !!d };
+  });
+  const cats = (Object.keys(CATEGORIES) as Category[]).map(key => {
+    const ts = committed.filter(t => t.category === key), fin = ts.filter(t => t.status === 'completed');
+    return { key, label: CATEGORIES[key], planned: ts.length, done: fin.length, proven: fin.filter(t => hasProof(t as any)).length, days: new Set(fin.map(t => t.date)).size, minutes: Math.round(tasks.filter(t => t.category === key).reduce((a, t) => a + t.minutes, 0)) };
+  });
+  const groups = new Map<string, { what: string; times: number; minutes: number }>();
+  for (const d of distractions.filter(d => d.kind === 'distraction')) { const k = d.what.toLowerCase(), g = groups.get(k) ?? { what: d.what, times: 0, minutes: 0 }; g.times++; g.minutes += d.minutes; groups.set(k, g); }
+  const slept = days.filter(d => d.sleep_hours != null);
+  return {
+    from, to, days, tasks, committed, settled, done, perDay, cats, distractions, evidence: ev as { n: number; verifiable: number; self_reported: number },
+    lockedDays: locked.size, missed: settled.filter(t => t.status !== 'completed'),
+    topDistractions: [...groups.values()].sort((a, b) => b.minutes - a.minutes),
+    sleep: slept.length ? { avg: slept.reduce((a, d) => a + d.sleep_hours, 0) / slept.length, nights: slept.length } : null,
+    outcomes: { victory: days.filter(d => d.outcome === 'victory').length, partial: days.filter(d => d.outcome === 'partial').length, missed: days.filter(d => d.outcome === 'missed').length },
+  };
+}
