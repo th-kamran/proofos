@@ -22,13 +22,22 @@ async function openSession(userId: string) {
 }
 export const canSignUpFreely = async () => (await q('select 1 from users limit 1')).length === 0;
 
-export async function signUp(input: { email: unknown; password: unknown; name: unknown; code: unknown }) {
+/** Refuses more than a set number of wrong passwords or codes in 15 minutes. Returns a way to count one more. */
+async function limit(keys: Record<string, number>) {
+  await q(`delete from login_attempts where at < now() - interval '15 minutes'`);
+  const tries = await q('select key, count(*)::int as n from login_attempts where key = any($1) group by key', [Object.keys(keys)]);
+  if (tries.some(r => r.n >= keys[r.key])) throw new UserError('Too many attempts. Wait 15 minutes, then try again.');
+  return () => q('insert into login_attempts (key) select unnest($1::text[])', [Object.keys(keys)]);
+}
+/** The first account is free to create. Once SIGNUP_CODE is set, every new account needs it, the first one included. */
+export async function signUp(input: { email: unknown; password: unknown; name: unknown; code: unknown; ip: string }) {
   const email = Email.parse(input.email), password = Password.parse(input.password), name = z.string().trim().min(1, 'Enter your name.').max(60).parse(input.name);
+  const want = process.env.SIGNUP_CODE, wrong = await limit({ [`${input.ip}|sign-up`]: 8, [input.ip]: 40 });
+  if (want && input.code !== want) { await wrong(); throw new UserError('That sign-up code is not right.'); }
   const hash = await hashPassword(password);
   const id = await tx(async t => {
     await t('lock table users in exclusive mode'); // two first sign-ups cannot both slip through
-    const first = !(await t('select 1 from users limit 1')).length, want = process.env.SIGNUP_CODE;
-    if (!first && (!want || input.code !== want)) throw new UserError('This is a private system. New accounts need the sign-up code.');
+    if (!want && (await t('select 1 from users limit 1')).length) throw new UserError('This is a private system. It does not take new accounts.');
     if ((await t('select 1 from users where email = $1', [email])).length) throw new UserError('An account with this email already exists. Sign in instead.');
     return (await t('insert into users (email, name, password_hash) values ($1, $2, $3) returning id', [email, name, hash]))[0].id as string;
   });
@@ -37,18 +46,15 @@ export async function signUp(input: { email: unknown; password: unknown; name: u
 export async function signIn(input: { email: unknown; password: unknown; ip: string }) {
   const parsed = Email.safeParse(input.email), password = String(input.password ?? '').slice(0, 200);
   if (!parsed.success) throw new UserError('Enter a valid email address.');
-  const keys = [`${input.ip}|${parsed.data}`, input.ip];
-  await q(`delete from login_attempts where at < now() - interval '15 minutes'`);
-  const tries = await q('select key, count(*)::int as n from login_attempts where key = any($1) group by key', [keys]);
-  if (tries.some(r => r.n >= (r.key === input.ip ? 40 : 8))) throw new UserError('Too many attempts. Wait 15 minutes, then try again.');
+  const wrong = await limit({ [`${input.ip}|${parsed.data}`]: 8, [input.ip]: 40 });
   const [u] = await q('select id, password_hash from users where email = $1', [parsed.data]);
   const ok = await checkPassword(password, u?.password_hash ?? await (decoy ??= hashPassword('decoy')));
-  if (!u || !ok) { await q('insert into login_attempts (key) select unnest($1::text[])', [keys]); throw new UserError('That email and password do not match.'); }
+  if (!u || !ok) { await wrong(); throw new UserError('That email and password do not match.'); }
   return openSession(u.id);
 }
 export async function userForToken(token?: string): Promise<Row | null> {
   if (!token) return null;
-  return (await q('select u.id, u.email, u.name, u.settings from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()', [sha(token)]))[0] ?? null;
+  return (await q('select u.id, u.email, u.name, u.settings, u.created_at from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()', [sha(token)]))[0] ?? null;
 }
 export const signOut = (token: string) => q('delete from sessions where token_hash = $1', [sha(token)]);
 export async function changePassword(userId: string, current: unknown, next: unknown, token: string) {

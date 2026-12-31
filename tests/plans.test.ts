@@ -1,14 +1,17 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
-process.env.PROOFOS_DATA = 'memory://'; delete process.env.DATABASE_URL; process.env.SIGNUP_CODE = 'letmein';
+// Tests never touch DATABASE_URL. To run them on a real server, point TEST_DATABASE_URL at an empty, migrated database.
+process.env.PROOFOS_DATA = 'memory://'; process.env.SIGNUP_CODE = 'letmein'; delete process.env.DATABASE_URL;
+if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const { q } = await import('../lib/db.ts'), A = await import('../lib/auth.ts'), O = await import('../lib/ops.ts'), P = await import('../lib/plans.ts'), { getGoals } = await import('../lib/queries.ts');
 const shape = (id: string, o = {}) => ({ id, type: 'rectangle', version: 1, versionNonce: 7, isDeleted: false, note: 'a \u0000 and a \\u0000', ...o });
 const board = (base: number, ...elements: object[]) => ({ base, background: '#ffffff', grid: false, elements });
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, 1]);
 let a: string, b: string, g: string;
 before(async () => {
-  a = (await A.userForToken(await A.signUp({ email: 'a@test.dev', password: 'correct horse', name: 'A', code: '' })))!.id;
-  b = (await A.userForToken(await A.signUp({ email: 'b@test.dev', password: 'correct horse', name: 'B', code: 'letmein' })))!.id;
+  const join = async (name: string, code: string) => (await A.userForToken(await A.signUp({ email: `${name}@test.dev`, password: 'correct horse', name, code, ip: '0' })))!.id;
+  await assert.rejects(join('a', ''), /not right/); // a code that is set applies to the first account too
+  a = await join('a', 'letmein'); b = await join('b', 'letmein');
   g = await O.saveGoal(a, { level: 'year', category: 'business', title: 'Launch the brand', done_definition: 'Ten paid orders delivered', due_date: '2027-12-31' });
 });
 

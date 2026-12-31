@@ -1,6 +1,8 @@
 import test, { before } from 'node:test';
 import assert from 'node:assert/strict';
+// Tests never touch DATABASE_URL. To run them on a real server, point TEST_DATABASE_URL at an empty, migrated database.
 process.env.PROOFOS_DATA = 'memory://'; delete process.env.DATABASE_URL;
+if (process.env.TEST_DATABASE_URL) process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 const { q } = await import('../lib/db.ts'), A = await import('../lib/auth.ts'), O = await import('../lib/ops.ts'), Q = await import('../lib/queries.ts');
 const { today, shift } = await import('../lib/dates.ts'), { isPublicIp, isSignIn, parseLink } = await import('../lib/linkcheck.ts');
 
@@ -9,12 +11,16 @@ const task = (o = {}) => ({ title: 'Units and dimensions', done_definition: 'Sol
 const review = { sleep_hours: 8, distracted: 'Nothing', achievement: 'Finished the set', change: 'Start earlier', unfinished: 'Ran out of time' };
 const png = (n: number) => ({ name: 'a.png', bytes: new Uint8Array([0x89, 0x50, 0x4e, 0x47, 13, 10, 26, 10, n]) });
 let a: string, b: string, c: string;
+const join = async (name: string, code = '', ip = '0') => (await A.userForToken(await A.signUp({ email: `${name}@test.dev`, password: 'correct horse', name, code, ip })))!.id;
 before(async () => {
+  delete process.env.SIGNUP_CODE;
+  a = await join('A'); await assert.rejects(join('b', 'letmein'), /does not take new accounts/);
   process.env.SIGNUP_CODE = 'letmein';
-  a = (await A.userForToken(await A.signUp({ email: 'A@test.dev', password: 'correct horse', name: 'A', code: '' })))!.id;
-  await assert.rejects(A.signUp({ email: 'b@test.dev', password: 'correct horse', name: 'B', code: 'no' }), /private/);
-  b = (await A.userForToken(await A.signUp({ email: 'b@test.dev', password: 'correct horse', name: 'B', code: 'letmein' })))!.id;
-  c = (await A.userForToken(await A.signUp({ email: 'c@test.dev', password: 'correct horse', name: 'C', code: 'letmein' })))!.id;
+  b = await join('b', 'letmein'); c = await join('c', 'letmein');
+});
+test('a sign-up code cannot be guessed', async () => {
+  for (let i = 0; i < 8; i++) await assert.rejects(join('d', 'guess', '9'), /not right/);
+  await assert.rejects(join('d', 'letmein', '9'), /Too many/); await assert.rejects(join('a', 'letmein'), /already exists/);
 });
 
 test('login: right, wrong, locked out, signed out', async () => {

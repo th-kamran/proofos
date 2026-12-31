@@ -4,15 +4,206 @@ A personal accountability system. Plan the day, do the work, attach the evidence
 
 A checkbox is a claim. Only submitted evidence counts as proof.
 
+- [How a day works](#how-a-day-works)
+- [The daily score](#the-daily-score)
+- [Run it on your computer](#run-it-on-your-computer)
+- [Put it online](#put-it-online)
+- [Install it on an Android phone](#install-it-on-an-android-phone)
+- [Turn on the AI coach](#turn-on-the-ai-coach)
+- [Plan a goal on a board](#plan-a-goal-on-a-board)
+- [Passwords and backups](#passwords-and-backups)
+- [Settings the app reads](#settings-the-app-reads)
+- [For developers](#for-developers)
+
+## How a day works
+
+1. **Morning.** In Daily Missions, write the outcomes you want, add tasks and pick the main mission. Every task needs an estimate and a definition of done. When the plan is right, lock it. You can still add tasks after that, but they are marked as unplanned and do not count towards the score.
+2. **During the day.** Start and pause the timer, note what got in the way, and attach evidence as soon as a task is finished.
+3. **Night.** Answer the review and close the day. You have until the end of the next day. After that it closes by itself, exactly as it stands.
+
+| Mark | Meaning |
+| --- | --- |
+| Hollow ring | Planned |
+| Half-filled ring | Completed. This is your own claim. |
+| White tick | Verified. You submitted evidence of it. |
+
+The app always says how strong the evidence is:
+
+- **Self-reported.** Your own record, or a link that does not open for everyone.
+- **Evidence attached.** Written work, a photo or a document. Nobody has checked what it shows.
+- **Independently verifiable.** A public link that opened when the app tried it. It does not prove who made it.
+
+All days follow Nepal time, wherever you are.
+
+## The daily score
+
+The score is out of 100. You can change the weights in Settings, for example to raise academics before exams. A closed day keeps the score it was given, even if you change the weights later.
+
+| Part | Standard weight |
+| --- | --- |
+| Priority tasks | 35 |
+| Academic execution | 20 |
+| Business execution | 15 |
+| Evidence quality | 15 |
+| Health and discipline | 10 |
+| Planning accuracy | 5 |
+
+A P0 task counts 6, a P1 task 3 and a P2 task 1, so one critical task outweighs five optional ones. A task you claim without evidence earns half. For health and discipline tasks that cannot sensibly be proved, such as hygiene, keep **Self-report is enough** ticked in the plan and your word earns full credit. If an area has no tasks that day, its weight moves to the others. Working longer never adds points, and short sleep costs some.
+
+- **Victory:** the main mission and every P0 task have what they need, no P1 task is left undone, and the score is 70 or more.
+- **Partial victory:** priority work reached at least 30%.
+- **Missed:** anything less.
+
 ## Run it on your computer
 
-You need Node.js 24.
+You need [Node.js 24](https://nodejs.org).
 
-```
+```powershell
 npm install
 npm run dev
 ```
 
-Open http://localhost:4330 and create your account. Your records are kept in the `.data` folder on this computer, which is never uploaded to GitHub.
+Open http://localhost:4330 and create your account.
 
-The full setup and deployment guide is being written.
+Your records are kept in the `.data` folder on this computer. It is never uploaded to GitHub, so if you use the app this way, stop it now and then and copy that folder somewhere safe. An account made here is separate from an account on the online version.
+
+Only one program can use `.data` at a time. Stop the app before you run one of the scripts below. They refuse to start while it is open.
+
+## Put it online
+
+This lets you use the app from any device. It needs two services, [Neon](https://neon.com) for the database and [Vercel](https://vercel.com) for the site. Both have a free plan.
+
+### 1. Create the database
+
+1. Create a project at Neon. Choose the region **AWS Asia Pacific (Singapore)**. It is the closest one to Nepal and cannot be changed later.
+2. Click **Connect**, keep **Connection pooling** on, and copy the connection string. It contains the database password, so do not share it.
+
+### 2. Create the site
+
+1. Sign in to Vercel with the GitHub account that owns this repository.
+2. Start a new project and import this repository. If it is not in the list, use **Adjust GitHub App Permissions**.
+3. Before you deploy, add these environment variables:
+
+   | Name | Value |
+   | --- | --- |
+   | `DATABASE_URL` | The connection string from Neon |
+   | `SIGNUP_CODE` | A long code you make up. Nobody can create an account without it, so a stranger who finds the address cannot take the first one. |
+
+4. Click **Deploy**. The tables are created during the build.
+
+### 3. Create your account
+
+Open the address Vercel shows, create your account and enter the code. Save the password in a password manager, because there is no reset by email.
+
+Every push to the `main` branch now updates the site.
+
+### Good to know
+
+- The site runs in Singapore, next to the database. That is set in `vercel.json`. If you pick another Neon region, change it to match, or every page gets slow.
+- Neon's free plan holds 1 GB per project. Phone photos are shrunk to roughly half a megabyte, so that is well over a thousand of them. When it is full, new records cannot be saved, but nothing is deleted.
+- The free database sleeps after five minutes without use. The first page after a break takes a little longer.
+- If the build says `DATABASE_URL is not set`, add the variable in Vercel under Settings, Environment Variables, then redeploy.
+- If Vercel blocks a deployment because of the commit author, it is connected to a different GitHub account from the one that made the commit.
+
+Plan limits change. These were checked in January 2027.
+
+## Install it on an Android phone
+
+1. Open your ProofOS address in Chrome and sign in.
+2. Open the menu with the three dots and tap **Add to Home screen**, then **Install**.
+
+It opens in its own window like any other app. It needs an internet connection.
+
+## Turn on the AI coach
+
+The patterns on the coach page are calculated without AI and always work. Written reviews and answers to your own questions use the Claude API.
+
+Before you turn it on:
+
+- Usage is billed to your Claude Console account. The app allows 15 uses in 24 hours.
+- When you press a coach button, the records of that period are sent to Anthropic: tasks, notes, reviews, sleep, distractions, your active goals, and the description and first 400 characters of evidence. Photos, files and goal boards are never sent.
+- The standard model, Claude Opus 5.6, needs 30-day data retention at Anthropic. If it declines a request, another Claude model answers instead.
+
+**Online:** create a key at https://platform.claude.com. In Vercel, open Settings, Environment Variables, add it as `ANTHROPIC_API_KEY`, then redeploy.
+
+**On your computer:** sign in once in a terminal.
+
+```
+ant auth login   # or set ANTHROPIC_API_KEY, ant CLI: https://platform.claude.com/docs/en/cli-sdks-libraries/cli/quickstart
+```
+
+Then create a file named `.env.local` in this folder with one of these lines, and restart the app:
+
+```
+ANTHROPIC_PROFILE=default
+ANTHROPIC_API_KEY=your-key
+```
+
+The first line uses the sign-in, the second a key.
+
+## Plan a goal on a board
+
+In Goals, choose **Plan this goal**. The board is the open-source [Excalidraw](https://excalidraw.com) editor: shapes, arrows, text, drawing, pictures, libraries, and diagrams from Mermaid text. It starts with the goal and its steps already drawn.
+
+- It saves by itself, and says so when it cannot.
+- **Add a step** adds a smaller goal under this one and draws it on the board.
+- If you change the board on two devices, the changes are merged when you save or come back to it.
+- The menu can save the board as a PNG or SVG picture.
+- A board holds up to 4 MB of drawing and 60 pictures.
+
+A board is a plan, so it never counts as evidence.
+
+## Passwords and backups
+
+**Forgotten password.** This prints a temporary password and signs out every device:
+
+```powershell
+npm run reset-password -- you@example.com
+```
+
+For the online version, give the terminal the connection string from Neon first:
+
+```powershell
+$env:DATABASE_URL = "paste the connection string here"
+npm run reset-password -- you@example.com
+Remove-Item Env:DATABASE_URL
+```
+
+**Your own copy.** Settings, **Download my records** gives you every goal, plan, task, review, distraction, evidence record and board in one JSON file. Photos and documents are listed in it but not included. Download it now and then: on the free plan, Neon can only go back six hours.
+
+## Settings the app reads
+
+On your computer, put these in `.env.local`. Copy `.env.example` to start. Git ignores the file, so keys never reach GitHub. Online, set them in Vercel.
+
+| Name | When you need it | What it does |
+| --- | --- | --- |
+| `DATABASE_URL` | Online | Postgres connection string. Without it, records are kept in `.data`. |
+| `SIGNUP_CODE` | Online | Every new account needs this code. Without it, the first account is free to create and nobody can sign up after it. |
+| `ANTHROPIC_API_KEY` | AI coach | Claude API key. |
+| `ANTHROPIC_PROFILE` | AI coach on your computer | Uses the `ant auth login` sign-in instead of a key. |
+| `COACH_MODEL` | Never | Another Claude model for the coach. The standard is `claude-opus-5-6`. |
+| `PROOFOS_DATA` | Never | Another folder for the local database. |
+
+## For developers
+
+Next.js, React, TypeScript, Tailwind CSS, Postgres and Recharts. Without `DATABASE_URL`, development uses an embedded Postgres (PGlite).
+
+```powershell
+npm test
+npm run typecheck
+npm run build
+npm run migrate
+```
+
+`npm test` uses throwaway databases in memory and never touches `DATABASE_URL`. To run the database tests on a real server, set `TEST_DATABASE_URL` to an empty database that has the migrations applied.
+
+| Folder | Contents |
+| --- | --- |
+| `app` | Pages, server actions (`actions.ts`) and the routes for files, boards and the download |
+| `components` | Forms, charts and the goal board |
+| `lib` | The rules. `ops.ts` makes every change to a record, `queries.ts` reads, `score.ts` scores a day, `insights.ts` finds patterns, `coach.ts` talks to Claude, `auth.ts` handles accounts |
+| `migrations` | The database schema as numbered SQL files. To change it, add a new file and leave the old ones alone |
+| `scripts` | Migrations, password reset and the board's fonts |
+| `tests` | Scoring, daily work, accounts and boards |
+
+The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports` and `goal_plans`. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are stored as scrypt hashes, sign-in attempts are limited, and uploaded files are only served to their owner.

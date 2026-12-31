@@ -17,7 +17,8 @@ export const metadata: Metadata = { title: 'Analytics' };
 const VIEWS = { day: 'Day', week: 'Week', month: 'Month', year: 'Year' } as const;
 type View = keyof typeof VIEWS;
 const bounds = (v: View, d: string): [string, string] => v === 'day' ? [d, d] : v === 'week' ? [weekStart(d), shift(weekStart(d), 6)] : v === 'month' ? [monthStart(d), monthEnd(d)] : [`${d.slice(0, 4)}-01-01`, `${d.slice(0, 4)}-12-31`];
-const heading = (v: View, a: string, b: string) => v === 'day' ? nice(a, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : v === 'week' ? `${nice(a)} to ${nice(b, { day: 'numeric', month: 'short', year: 'numeric' })}` : v === 'month' ? nice(a, { month: 'long', year: 'numeric' }) : a.slice(0, 4);
+const FULL = { day: 'numeric', month: 'short', year: 'numeric' } as const;
+const heading = (v: View, a: string, b: string) => v === 'day' ? nice(a, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : v === 'week' ? `${nice(a, a.slice(0, 4) === b.slice(0, 4) ? undefined : FULL)} to ${nice(b, FULL)}` : v === 'month' ? nice(a, { month: 'long', year: 'numeric' }) : a.slice(0, 4);
 const pct = (a: number, b: number) => b ? Math.round(a / b * 100) : null;
 
 export default async function Analytics({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -29,7 +30,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
       <div className="flex flex-wrap items-center gap-x-6 gap-y-3"><nav aria-label="Period length" className="seg">{(Object.keys(VIEWS) as View[]).map(k => <Link key={k} href={`/analytics?view=${k}&date=${date}`} aria-current={k === v ? 'page' : undefined}>{VIEWS[k]}</Link>)}</nav>
         <nav aria-label="Move through time" className="flex gap-2"><Link className="btn" href={`/analytics?view=${v}&date=${shift(from, -1)}`}>Previous</Link>{full < now && <Link className="btn" href={`/analytics?view=${v}&date=${shift(full, 1)}`}>Next</Link>}</nav></div>
       <h2>{heading(v, from, full)}</h2></header>
-    {!r.lockedDays ? <><Empty>No plan was locked in this period, so there is nothing to measure. Analytics only show what you recorded.</Empty>{r.distractions.length > 0 && <Distractions r={r} />}</> : v === 'day' ? <Day r={r} /> : <Period v={v} r={r} prev={prev!} now={now} />}
+    {!r.lockedDays ? <><Empty>No plan was locked in this period, so there is nothing to measure. Analytics only show what you recorded.</Empty>{r.distractions.length > 0 && <Distractions r={r} />}</> : v === 'day' ? <Day r={r} /> : <Period v={v} r={r} prev={prev!} now={now} first={dayOf(new Date(u.created_at))} />}
     {v === 'month' || v === 'year' ? <GoalProgress goals={goals} from={from} to={to} /> : null}
     {r.lockedDays > 0 && v !== 'day' && <Section title={v === 'year' ? 'What the year shows so far' : 'What to work on'}>{(l => l.length ? <Findings list={l} /> : <Empty>No clear pattern yet. Patterns need several closed days, because one bad day is not a trend.</Empty>)(findPatterns(r, capacityOf(u.settings)))}</Section>}
   </div>;
@@ -43,13 +44,15 @@ function Day({ r }: { r: Report }) {
   </>;
 }
 
+/** Days that could have been planned. Days before the account existed do not count as unplanned. */
+const daysIn = (r: Report, first: string) => { const start = [first, r.days[0]?.date ?? first].sort()[0]; return between(start > r.from ? start : r.from, r.to) + 1; };
 const kept = (r: Report) => r.settled.filter(t => t.status === 'completed');
-function Period({ v, r, prev, now }: { v: View; r: Report; prev: Report; now: string }) {
-  const done = kept(r), proven = done.filter(t => hasProof(t as any)), closed = r.days.filter(d => d.closed_at).length, span = between(r.from, r.to) + 1, name = VIEWS[v].toLowerCase(), had = prev.settled.length > 0, pDone = kept(prev);
+function Period({ v, r, prev, now, first }: { v: View; r: Report; prev: Report; now: string; first: string }) {
+  const done = kept(r), proven = done.filter(t => hasProof(t as any)), closed = r.days.filter(d => d.closed_at).length, span = daysIn(r, first), name = VIEWS[v].toLowerCase(), had = prev.settled.length > 0, pDone = kept(prev);
   const figures: [string, string, string, string][] = [
     ['Commitments kept', closed ? `${pct(done.length, r.settled.length)}%` : 'None', closed ? `${done.length} of ${r.settled.length} on closed days` : 'No day is closed yet', had ? `${pct(pDone.length, prev.settled.length)}%` : ''],
     ['Backed by evidence', done.length ? `${pct(proven.length, done.length)}%` : 'None', `${proven.length} of ${done.length} completed`, pDone.length ? `${pct(pDone.filter(t => hasProof(t as any)).length, pDone.length)}%` : ''],
-    ['Days planned', `${r.lockedDays}`, r.to === now && v !== 'day' && r.to < bounds(v, r.to)[1] ? `of ${span} ${span === 1 ? 'day' : 'days'} so far` : `of ${span} days`, prev.lockedDays ? `${prev.lockedDays} of ${between(prev.from, prev.to) + 1}` : ''],
+    ['Days planned', `${r.lockedDays}`, r.to === now && v !== 'day' && r.to < bounds(v, r.to)[1] ? `of ${span} ${span === 1 ? 'day' : 'days'} so far` : `of ${span} ${span === 1 ? 'day' : 'days'}`, prev.lockedDays ? `${prev.lockedDays} of ${daysIn(prev, first)}` : ''],
     ['Victories', `${r.outcomes.victory}`, `${r.outcomes.partial} partial, ${r.outcomes.missed} missed`, had ? `${prev.outcomes.victory}` : ''],
   ];
   const months = v === 'year' ? Array.from({ length: +r.to.slice(5, 7) }, (_, i) => `${r.from.slice(0, 5)}${String(i + 1).padStart(2, '0')}`) : [], sum = (l: Report['perDay'], k: 'proven' | 'claimed' | 'open') => l.reduce((a, d) => a + d[k], 0);

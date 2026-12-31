@@ -22,7 +22,7 @@ const problem = (e: unknown): Result => {
 export async function enter(mode: 'in' | 'up', fd: FormData): Promise<Result> {
   try {
     const ip = (await headers()).get('x-forwarded-for')?.split(',')[0].trim() || 'local', get = (k: string) => fd.get(k);
-    await setSession(mode === 'up' ? await A.signUp({ email: get('email'), password: get('password'), name: get('name'), code: get('code') }) : await A.signIn({ email: get('email'), password: get('password'), ip }));
+    await setSession(mode === 'up' ? await A.signUp({ email: get('email'), password: get('password'), name: get('name'), code: get('code'), ip }) : await A.signIn({ email: get('email'), password: get('password'), ip }));
   } catch (e) { return problem(e); }
   redirect('/');
 }

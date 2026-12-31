@@ -11,8 +11,8 @@
     "build": "next build",
     "start": "next start -p 4330",
     "vercel-build": "node scripts/migrate.ts && next build",
-    "migrate": "node scripts/migrate.ts",
-    "reset-password": "node scripts/reset-password.ts",
+    "migrate": "node --env-file-if-exists=.env.local scripts/migrate.ts",
+    "reset-password": "node --env-file-if-exists=.env.local scripts/reset-password.ts",
     "typecheck": "tsc --noEmit",
     "test": "node --test",
     "postinstall": "node scripts/editor-fonts.ts"
@@ -20,6 +20,7 @@
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
     "@excalidraw/excalidraw": "0.18.1",
+    "@vercel/functions": "^4.0.10",
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",
