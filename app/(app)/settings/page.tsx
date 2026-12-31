@@ -18,7 +18,7 @@ export default async function Settings() {
       <div><Submit className="btn btn-main" busy="Saving">Save settings</Submit></div>
     </Form>
     <Section title="Password"><Form op="changePassword" reset className="grid gap-4"><input type="text" name="username" autoComplete="username" defaultValue={u.email} hidden readOnly /><div className="grid gap-4 sm:grid-cols-2"><label className="label">Current password<input name="current" type="password" required maxLength={200} autoComplete="current-password" className="field" /></label><label className="label">New password<input name="next" type="password" required minLength={10} maxLength={200} autoComplete="new-password" className="field" /></label></div><div><Submit busy="Changing">Change password</Submit></div></Form></Section>
-    <Section title="Your data"><p className="mb-4 text-muted">Download every goal, plan, task, review, distraction and evidence record as one JSON file. Photos and documents are listed in it but not included; open them from the vault.</p><a href="/api/export" download className="btn">Download my records</a></Section>
+    <Section title="Your data"><p className="mb-4 text-muted">Download every goal, plan, task, review, distraction and evidence record as one JSON file. Photos and documents are listed in it but not included; open them from the vault or the goal's board.</p><a href="/api/export" download className="btn">Download my records</a></Section>
     <Section title="This device"><p className="mb-4 text-muted">Signed in as {u.email}.</p><form action={leave}><button className="btn">Sign out</button></form></Section>
   </div>;
 }

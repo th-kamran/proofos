@@ -34,7 +34,7 @@ export const recentWins = (uid: string, from: string, limit: number) => q(`selec
 
 export async function getGoals(uid: string) {
   const [goals, updates, work] = await Promise.all([
-    q(`select * from goals where user_id = $1 order by array_position(array['academics','business','health','discipline'], category), due_date, created_at, title`, [uid]),
+    q(`select g.*, coalesce(p.shapes, 0) > 0 as has_plan from goals g left join goal_plans p on p.goal_id = g.id where g.user_id = $1 order by array_position(array['academics','business','health','discipline'], g.category), g.due_date, g.created_at, g.title`, [uid]),
     q('select goal_id, value, note, date from goal_updates where user_id = $1 order by date, created_at', [uid]),
     q(`select x.goal_id, count(*)::int as planned, count(*) filter (where x.status = 'completed')::int as done, count(*) filter (where x.status = 'completed' and x.level in ('attached','independently_verifiable'))::int as proven from (${TASKS} where t.user_id = $1 and t.goal_id is not null and t.drop_reason is null) x group by x.goal_id`, [uid]),
   ]);

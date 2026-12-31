@@ -11,5 +11,5 @@ export default {
   poweredByHeader: false,
   devIndicators: false,
   agentRules: false, // do not let the dev server write instruction files into the project
-  headers: async () => [{ source: '/:path*', headers }],
+  headers: async () => [{ source: '/:path*', headers }, { source: '/excalidraw/:path*', headers: [{ key: 'Cache-Control', value: 'public, max-age=31536000, immutable' }] }],
 } satisfies NextConfig;

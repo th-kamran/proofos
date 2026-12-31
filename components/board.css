@@ -1,0 +1,10 @@
+/* The drawing editor in the app's own colours. The extra "html" outranks the editor's stylesheet. */
+html .excalidraw { --ui-font: var(--font-sans); }
+html .excalidraw.theme--dark {
+  --default-bg-color: var(--color-bg); --island-bg-color: var(--color-surface); --input-bg-color: var(--color-bg); --input-border-color: var(--color-line); --input-hover-bg-color: var(--color-raised);
+  --popup-secondary-bg-color: var(--color-raised); --dialog-border-color: var(--color-line); --keybinding-color: var(--color-faint);
+  --color-surface-lowest: var(--color-bg); --color-surface-low: var(--color-raised); --color-surface-mid: var(--color-surface); --color-surface-high: #333c47; --color-surface-primary-container: #3b4550;
+  --color-on-surface: var(--color-ink); --color-on-primary-container: var(--color-ink); --color-border-outline: var(--color-faint); --color-border-outline-variant: var(--color-line);
+  --color-primary: #c3ccd6; --color-primary-darker: #d5dbe1; --color-primary-darkest: var(--color-ink); --color-primary-hover: var(--color-ink); --color-primary-light: #3b4550; --color-primary-light-darker: #333c47;
+  --color-brand-hover: var(--color-ink); --color-brand-active: var(--color-ink); --color-slider-track: var(--color-line); --select-highlight-color: #c3ccd6; --link-color: var(--color-ink);
+}
