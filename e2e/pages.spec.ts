@@ -1,0 +1,23 @@
+import AxeBuilder from '@axe-core/playwright';
+import { expect, join, photo, planToday, sheet, test } from './help.ts';
+const PAGES = [['/', '/missions', '/missions?date=next', '/missions/review', '/evidence', '/evidence?view=accomplished', '/nothing-here'], ['/goals', '/analytics?view=day', '/analytics?view=week', '/analytics?view=month', '/analytics?view=year', '/coach', '/settings']];
+const RULES = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
+
+// The boards only differ in colour, so the first one is checked for everything and the other two for contrast.
+for (const [board, part] of [['green', 0], ['green', 1], ['black', 2], ['white', 2]] as const) test(`every page is readable and fits on the ${board} board${part < 2 ? `, part ${part + 1}` : ''}`, async ({ page, context, isMobile }) => {
+  test.skip(isMobile && board !== 'green', 'the colours are the same on a phone'); test.slow();
+  await join(page, board); await context.addCookies([{ name: 'proofos_board', value: board, url: 'http://localhost:4398' }]);
+  await page.goto('/goals'); await page.getByRole('button', { name: 'Add my 2027 objectives' }).click(); await expect(page.getByRole('button', { name: /^Reach the top 10/ })).toBeVisible();
+  // Long words, Nepali and very long text, because real records are not tidy
+  await planToday(page, [['Anticonstitutionnellementsupercalifragilisticexpialidocious', 'गणितका बीसवटा प्रश्नहरू हल गर्ने र सबै गल्तीहरू एउटा पानामा लेख्ने'], ['अर्थशास्त्रको पाठ तीन पढ्ने र नोट बनाउने', `A very long definition ${'that goes on and on '.repeat(12)}`]]);
+  await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.goto('/evidence'); await page.getByRole('button', { name: 'Add evidence' }).click(); await sheet(page).getByLabel('Choose a photo').setInputFiles(photo(Date.now())); await sheet(page).getByLabel('What does it show?').fill('A page of solved problems'); await sheet(page).getByRole('button', { name: 'Save the proof' }).click(); await expect(page.getByText(/Proof saved/)).toBeVisible();
+  const check = async (where: string) => {
+    const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(wide, `${where} is wider than the screen`).toBeLessThanOrEqual(0);
+    const axe = new AxeBuilder({ page }), { violations } = await (part < 2 ? axe.withTags(RULES) : axe.withRules(['color-contrast'])).analyze(); expect(violations.map(v => `${where}: ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)).toEqual([]);
+  };
+  for (const path of part < 2 ? PAGES[part] : PAGES.flat()) { await page.goto(path); await expect(page.locator('h1')).toBeVisible(); await page.waitForTimeout(150); await check(path); }
+  if (part === 1) return;
+  await page.goto('/missions'); await page.getByRole('button', { name: /^Anticonstitutionnellement/ }).first().click(); await expect(sheet(page)).toBeVisible(); await page.waitForTimeout(600); await check('the task panel');
+  await sheet(page).getByRole('button', { name: 'Add more proof' }).click(); await page.waitForTimeout(100); await check('the proof panel');
+});
+test('the sign-in page is readable', async ({ page }) => { await page.goto('/login'); await page.waitForTimeout(2200); const { violations } = await new AxeBuilder({ page }).withTags(RULES).analyze(); expect(violations.map(v => v.id)).toEqual([]); });

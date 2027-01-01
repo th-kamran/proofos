@@ -1,55 +1,61 @@
 import Link from 'next/link';
-import { Bar3, Cat, Empty, Legend, Mark, Section, Strip } from '@/components/ui.tsx';
+import { HostBar, Next, Now, TaskHost, Waiting } from '@/components/day.tsx';
 import { DistractionDialog } from '@/components/distraction.tsx';
-import { Clock } from '@/components/tasks.tsx';
 import { Do } from '@/components/form.tsx';
-import { runningTask } from '@/lib/ops.ts';
+import { ProveButton } from '@/components/prove.tsx';
+import { DayClock, Planner } from '@/components/time.tsx';
+import { Bar3, Block, DayBar, Empty, Facts, Legend, Section } from '@/components/ui.tsx';
+import { Gallery, type Item } from '@/components/vault.tsx';
 import { requireUser } from '@/lib/session.ts';
-import { findEvidence, getDay, getGoals, getReport, recentWins } from '@/lib/queries.ts';
+import { dayEntries, dayProofs, findEvidence, getDay, getGoals, getReport, yearDays } from '@/lib/queries.ts';
 import { between, dayNumber, mins, nice, shift, today } from '@/lib/dates.ts';
-import { hasProof } from '@/lib/score.ts';
-import { LEVEL_NAME, OUTCOME, PRIORITY, STATUS, stateOf, stateText } from '@/lib/labels.ts';
-import { goalPath } from '@/lib/view.ts';
+import { CATEGORIES, hasProof, type Category } from '@/lib/score.ts';
+import { LEVEL_NAME, OUTCOME } from '@/lib/labels.ts';
+import { fit } from '@/lib/words.ts';
+import { goalOptions, taskView, type Proof } from '@/lib/view.ts';
 
 export default async function Overview() {
-  const u = await requireUser(), now = today(), from = shift(now, -29);
-  const [running, { day, tasks }, yesterday, r, wins, evidence, goals] = await Promise.all([runningTask(u.id), getDay(u.id, now), getDay(u.id, shift(now, -1)), getReport(u.id, from, now), recentWins(u.id, from, 5), findEvidence(u.id, { limit: 5 }), getGoals(u.id)]);
-  const plan = tasks.filter(t => !t.late), main = plan.find(t => t.is_main), done = plan.filter(t => t.status === 'completed'), proven = done.filter(t => hasProof(t as any));
-  const bare = tasks.filter(t => t.status === 'completed' && !t.self_report_ok && !hasProof(t as any)), closed = !!day.closed_at, locked = !!day.committed_at;
-  const status = closed ? `${OUTCOME[day.outcome as keyof typeof OUTCOME]}, ${day.score.total} of 100. The day is closed.` : locked ? `${done.length} of ${plan.length} commitments done, ${proven.length} backed by evidence.` : plan.length ? `A draft with ${plan.length} ${plan.length === 1 ? 'task' : 'tasks'}. It becomes a commitment when you lock it.` : 'Nothing is committed yet.';
-  const cta = closed ? ['/missions', 'See the report'] : !locked ? ['/missions', plan.length ? 'Finish the plan' : 'Plan today'] : done.length === plan.length ? ['/missions/review', 'Review the day'] : ['/missions', 'Continue the work'];
-  const serves = goals.filter(g => plan.some(t => t.goal_id === g.id)), next = goals.filter(g => g.status === 'active').sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 5);
-  return <div className="grid gap-12">
-    <header className="grid gap-5">
-      <p className="flex flex-wrap gap-x-5 text-muted"><span>{nice(now, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</span><span>Day {dayNumber(now)} of {now.slice(0, 4)}</span></p>
-      <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-5"><div className="grid gap-2"><p className="font-medium text-muted">{main ? "Today's main mission" : 'No main mission yet'}</p><h1 className="max-w-[22ch]">{main?.title ?? 'What would make today count?'}</h1></div><Link href={cta[0]} className="btn btn-main">{cta[1]}</Link></div>
-      {plan.length > 0 && <Strip tasks={plan} closed={closed} />}
-      <p>{status}</p>
-      {running && <div className="panel flex flex-wrap items-center justify-between gap-x-6 gap-y-3"><p className="flex gap-3"><Mark state="running" /><span>{running.title}{running.date !== now && ' (yesterday\'s plan)'}<span className="block"><Clock minutes={running.minutes} running est={running.est_minutes} /></span></span></p><div className="flex flex-wrap gap-2"><Do op="pauseTask" values={{ id: running.id }}>Pause</Do><Do op="completeTask" values={{ id: running.id }} className="btn btn-main">Complete</Do></div></div>}
-      {yesterday.day.committed_at && !yesterday.day.closed_at && <p className="panel flex flex-wrap items-center justify-between gap-4"><span>Yesterday has not been reviewed. At midnight it closes as it stands.</span><Link className="btn" href={`/missions/review?date=${shift(now, -1)}`}>Review yesterday</Link></p>}
-    </header>
+  const u = await requireUser(), now = today(), year = now.slice(0, 4);
+  const [{ day, tasks }, yesterday, r, evidence, goals, entries, proofs, days] = await Promise.all([getDay(u.id, now), getDay(u.id, shift(now, -1)), getReport(u.id, shift(now, -29), now), findEvidence(u.id, { limit: 6 }), getGoals(u.id), dayEntries(u.id, now), dayProofs(u.id, now), yearDays(u.id, year)]);
+  const closed = !!day.closed_at, locked = !!day.committed_at, plan = tasks.filter(t => !t.late), total = plan.reduce((a, t) => a + t.est_minutes, 0), fresh = !locked && !days.some(d => d.committed_at) && !r.lockedDays;
+  const next = goals.filter(g => g.status === 'active').sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 4), proved = new Set(tasks.filter(t => t.status === 'completed' && hasProof(t as any)).map(t => t.id));
+  const big = 'btn btn-now !min-h-13 !px-7 !text-lg max-sm:w-full', date = `${nice(now, { weekday: 'long', day: 'numeric', month: 'long' })}, day ${dayNumber(now)} of ${year}.`;
 
-    <div className="grid gap-x-14 gap-y-12 lg:grid-cols-[3fr_2fr]">
-      <Section title="Priority tasks" aside={plan.length > 0 && <Link href="/missions" className="link">Open Daily Missions</Link>}>
-        {plan.some(t => t.priority < 2) ? <ul className="rows">{plan.filter(t => t.priority < 2).map(t => <li key={t.id} className="grid grid-cols-[22px_minmax(0,1fr)_auto] gap-x-3 py-3.5"><Mark state={stateOf(t as any, closed)} /><div><p className="font-medium">{t.title}</p><p className="flex flex-wrap gap-x-4 text-sm text-muted"><span>{PRIORITY[t.priority]}</span><Cat c={t.category} /><span>{stateText(t as any, closed)}</span></p></div><span className="text-sm text-muted">{t.minutes >= 1 ? `${mins(t.minutes)} of ` : ''}{mins(t.est_minutes)}</span></li>)}</ul>
-          : <Empty>No P0 or P1 tasks are planned for today. Start with the one thing that matters most.</Empty>}
-        {serves.length > 0 && <div className="mt-5"><h3 className="mb-1">What today builds towards</h3><ul className="grid gap-1 text-muted">{serves.map(g => <li key={g.id}>{goalPath(g)}</li>)}</ul></div>}
-      </Section>
-      <div className="grid content-start gap-10">
-        <Section title="Evidence status">
-          {bare.length ? <><p className="mb-1">{bare.length} completed {bare.length === 1 ? 'task is' : 'tasks are'} still only a claim.</p><ul className="rows">{bare.map(t => <li key={t.id} className="flex items-center gap-3 py-2.5"><Mark state="completed" /><span>{t.title}</span></li>)}</ul></> : <Empty>{done.length ? 'Every completed task has what it needs.' : 'Nothing is completed yet, so nothing needs evidence.'}</Empty>}
-        </Section>
-        <Section title="Last 30 days by area">
-          {r.committed.length ? <><ul className="mb-4 grid gap-4">{r.cats.map(c => <li key={c.key} className="grid gap-1.5"><p className="flex justify-between gap-4"><Cat c={c.key} /><span className="text-sm text-muted">{c.planned ? `${c.done} of ${c.planned} done, ${c.proven} verified` : 'Nothing planned'}</span></p>{c.planned > 0 && <Bar3 proven={c.proven} claimed={c.done - c.proven} open={c.planned - c.done} label={`${c.label}: ${c.proven} verified, ${c.done - c.proven} claimed only, ${c.planned - c.done} not done`} />}</li>)}</ul><Legend /></> : <Empty>This fills in once you have locked your first plan.</Empty>}
-        </Section>
+  const opening = closed ? <div className="grid justify-items-start gap-5"><h1 className={fit('Victory')}>{OUTCOME[day.outcome as keyof typeof OUTCOME]}</h1><p className="max-w-[52ch] text-lg text-soft">Today closed with <strong className="font-semibold text-chalk">{day.score.total} of 100</strong>. {day.score.reasons[0]}</p><div className="flex flex-wrap gap-2.5 max-sm:w-full"><Link href="/missions?date=next" className={big}>Plan tomorrow</Link><Link href="/missions" className="btn !min-h-13">See the report</Link></div></div>
+    : fresh ? <First goals={goals.length > 0} tasks={plan.length} big={big} />
+    : <div className="grid justify-items-start gap-5"><h1 className={`max-w-[17ch] ${fit('What must be proved today?')}`}>What must be proved today?</h1><p className="max-w-[48ch] text-lg text-soft">{plan.length ? `Your draft has ${plan.length} ${plan.length === 1 ? 'task' : 'tasks'} and ${mins(total)} of work. It becomes a commitment when you lock it.` : 'Choose one main mission and up to three outcomes. It takes about five minutes.'}</p><Link href="/missions" className={big}>{plan.length ? 'Finish the plan' : 'Plan today'}</Link></div>;
+
+  return <TaskHost date={now} tasks={tasks.map(t => taskView(t, goals))} proofs={proofs as Proof[]} goals={goalOptions(goals)} open={locked && !closed} live={locked && !closed} draft={!locked} closed={closed}>
+    <div className="grid gap-14 lg:gap-20">
+      <div className="grid gap-9 lg:gap-12">
+        {locked && !closed ? <Now /> : opening}
+        {plan.length > 0 && <div className="grid gap-4">{locked ? <HostBar labels height={52} /> : <DayBar tasks={plan} labels height={52} />}<p className="-mt-3 text-soft">{date}</p></div>}
+        {yesterday.day.committed_at && !yesterday.day.closed_at && <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-raise px-5 py-4"><p><strong className="font-semibold">Yesterday is still open.</strong> <span className="text-soft">At midnight it closes as it stands.</span></p><Link className="btn btn-sm" href={`/missions/review?date=${shift(now, -1)}`}>Review yesterday</Link></div>}
       </div>
-    </div>
 
-    <div className="grid gap-x-14 gap-y-12 lg:grid-cols-2">
-      <Section title="Recent achievements">{wins.length ? <ul className="rows">{wins.map(w => <li key={w.id} className="flex gap-3 py-3"><Mark state="verified" /><p>{w.title}<span className="block text-sm text-muted">{nice(w.date)}</span></p></li>)}</ul> : <Empty>Tasks appear here when they are completed and backed by evidence.</Empty>}</Section>
-      <Section title="Recent evidence" aside={<Link href="/evidence" className="link">Open the vault</Link>}>{evidence.rows.length ? <ul className="rows">{evidence.rows.map(e => <li key={e.id} className="py-3"><p>{e.description}</p><p className="flex flex-wrap gap-x-4 text-sm text-muted"><span>{e.code}</span><span>{nice(e.date)}</span><span>{STATUS[e.status as keyof typeof STATUS]}</span></p></li>)}</ul> : <Empty>Your vault is empty. The first photo of finished work goes here.</Empty>}</Section>
-      <Section title="Distraction patterns" aside={<DistractionDialog date={now} tasks={tasks.map(t => ({ id: t.id, title: t.title }))} known={r.topDistractions.map(d => d.what)} />}>{r.topDistractions.length ? <ul className="rows">{r.topDistractions.slice(0, 4).map(d => <li key={d.what} className="flex justify-between gap-4 py-3"><span>{d.what}</span><span className="text-right text-muted">{d.times === 1 ? 'Once' : `${d.times} times`}, about {mins(d.minutes)}</span></li>)}</ul> : <Empty>Nothing logged in the last 30 days. When you catch yourself drifting, log it here.</Empty>}</Section>
-      <Section title="Upcoming milestones" aside={<Link href="/goals" className="link">Open Goals</Link>}>{next.length ? <ul className="rows">{next.map(g => { const left = between(now, g.due_date); return <li key={g.id} className="py-3"><p>{g.title}</p><p className="flex flex-wrap gap-x-4 text-sm text-muted"><span>{LEVEL_NAME[g.level as keyof typeof LEVEL_NAME]}</span><Cat c={g.category} /><span className={left < 0 ? 'text-bad' : ''}>{left < 0 ? `${-left} days overdue` : left === 0 ? 'Due today' : `${left} ${left === 1 ? 'day' : 'days'} left`}</span></p></li>; })}</ul> : <Empty>Set your goals for the year so that daily work has somewhere to lead.</Empty>}</Section>
+      {(locked || entries.length > 0) && <div className="grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <div className="grid content-start gap-12">{locked && !closed && <><Next /><Waiting /></>}{closed && <Section title="What today came to" aside={<Link href="/missions" className="link text-soft">Full report</Link>}><ul className="grid gap-1.5 text-soft">{(day.score.reasons as string[]).map(x => <li key={x}>{x}</li>)}</ul></Section>}</div>
+        <Section title="Where today went"><DayClock entries={entries} date={now} proved={proved} /></Section>
+      </div>}
+
+      <Section title="Latest proof" aside={<Link href="/evidence" className="link text-soft">Evidence Vault</Link>}>{evidence.rows.length ? <Gallery items={JSON.parse(JSON.stringify(evidence.rows)) as Item[]} className="grid-cols-3 lg:grid-cols-6" quiet /> : <Empty action={<ProveButton label="Add the first proof" />}>The vault is empty. Finish something, photograph the result and add it here. In December this is your record of the year.</Empty>}</Section>
+
+      <div className="grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
+        <Section title="The last 30 days" aside={<Link href="/analytics?view=month" className="link text-soft">Analytics</Link>}>{r.committed.length ? <div className="grid gap-5"><ul className="grid gap-4">{r.cats.map(c => <li key={c.key} className="grid gap-x-5 gap-y-1.5 sm:grid-cols-[6.5rem_minmax(0,1fr)_10.5rem] sm:items-center"><span className="font-medium">{c.label}</span>{c.planned ? <><Bar3 proven={c.proven} claimed={c.done - c.proven} open={c.planned - c.done} label={`${c.proven} verified, ${c.done - c.proven} claimed, ${c.planned - c.done} not done`} /><span className="text-sm text-soft sm:text-right">{c.done} of {c.planned} done, {c.proven} verified</span></> : <span className="text-soft sm:col-span-2">Nothing planned</span>}</li>)}</ul><Legend /></div> : <Empty>This fills in once you have locked your first plan.</Empty>}</Section>
+        <div className="grid content-start gap-12">
+          <Section title="Where time leaked" aside={<DistractionDialog date={now} tasks={tasks.map(t => ({ id: t.id, title: t.title }))} known={r.topDistractions.map(d => d.what)} className="btn btn-sm" label="Log one" />}>{r.topDistractions.length ? <ul className="rows">{r.topDistractions.slice(0, 3).map(d => <li key={d.what} className="flex justify-between gap-4 py-2.5"><span className="truncate">{d.what}</span><span className="flex-none text-soft">{d.times === 1 ? 'Once' : `${d.times} times`}, {mins(d.minutes)}</span></li>)}</ul> : <Empty>Nothing logged in the last 30 days. When you catch yourself drifting, log it. The pattern matters more than any single slip.</Empty>}</Section>
+          <Section title="Coming up" aside={<Link href="/goals" className="link text-soft">Goals</Link>}>{next.length ? <ul className="rows">{next.map(g => { const left = between(now, g.due_date); return <li key={g.id}><Link href={`/goals?goal=${g.id}`} className="grid gap-0.5 py-2.5"><span className="font-medium">{g.title}</span><Facts items={[`${LEVEL_NAME[g.level as keyof typeof LEVEL_NAME]} goal`, CATEGORIES[g.category as Category], <span key="d" className={left < 0 ? 'text-bad' : ''}>{left < 0 ? `${-left} days overdue` : left === 0 ? 'Due today' : `${left} ${left === 1 ? 'day' : 'days'} left`}</span>]} /></Link></li>; })}</ul> : <Empty action={<Link href="/goals" className="btn btn-sm">Set your goals</Link>}>Daily work needs somewhere to lead.</Empty>}</Section>
+        </div>
+      </div>
+
+      <Section title={`${year} on one board`}><Planner year={year} days={days} now={now} /></Section>
     </div>
-  </div>;
+  </TaskHost>;
+}
+/** The first visit: three steps, and each one fills its block when it is done. */
+function First({ goals, tasks, big }: { goals: boolean; tasks: number; big: string }) {
+  const steps = [['Write down where the year should lead', goals, 'Your 2027 objectives are ready to add, and you can change every word.'], ['Plan today and lock it', false, 'One main mission, and a clear line for what finished means.'], ['Prove the first thing you finish', false, 'A photo of the page is enough.']] as const, at = steps.findIndex(s => !s[1]);
+  return <div className="grid gap-8"><h1 className={`max-w-[16ch] ${fit('A plan is not progress')}`}>A plan is not progress. Proof is.</h1>
+    <ol className="grid max-w-[620px] gap-5">{steps.map(([t, done, hint], i) => <li key={t} className="grid grid-cols-[26px_minmax(0,1fr)] gap-x-4"><Block state={done ? 'verified' : i === at ? 'running' : 'planned'} size={28} /><div className={i === at ? '' : 'text-soft'}><p className="text-lg font-semibold">{t}</p>{i === at && <p className="text-soft">{hint}</p>}</div></li>)}</ol>
+    <div className="flex flex-wrap gap-2.5">{goals ? <Link href="/missions" className={big}>{tasks ? 'Finish the plan' : 'Plan today'}</Link> : <><Do op="starterGoals" className={big} busy="Adding">Add my 2027 objectives</Do><Link href="/goals" className="btn !min-h-13">Write my own</Link></>}</div></div>;
 }

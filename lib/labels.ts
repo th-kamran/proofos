@@ -14,3 +14,6 @@ export function stateText(t: T, closed = false) {
   if (s === 'completed') return t.self_report_ok ? 'Completed: self-reported, as agreed' : t.level === 'self_reported' ? 'Completed: only your own record' : 'Completed: claimed, no evidence';
   return { planned: 'Planned', running: 'In progress', missed: 'Not done' }[s];
 }
+export const BOARDS = { green: { name: 'Greenboard', color: '#243a34' }, black: { name: 'Blackboard', color: '#222423' }, white: { name: 'Whiteboard', color: '#f5f6f1' } } as const;
+export type Board = keyof typeof BOARDS;
+export const BOARD_COOKIE = 'proofos_board'; // the choice belongs to a device, not to the account

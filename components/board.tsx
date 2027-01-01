@@ -12,8 +12,10 @@ import type { PlanGoal, PlanStep, SaveState } from './plan.tsx';
 type Doc = { version: number; background: string | null; grid: boolean; elements: Shape[]; files: string[] };
 type Scene = { shapes: readonly Shape[]; app: Pick<AppState, 'viewBackgroundColor' | 'gridModeEnabled'> & Partial<AppState>; files: BinaryFiles };
 const ROOM = { top: 76, bottom: 64 }; // kept clear of drawing when the view is set, for the toolbars
-const PAPER = '#f5faff'; // the dark theme turns this into the app's own background
-const STROKE = { academics: '#1971c2', business: '#e8590c', health: '#099268', discipline: '#f08c00' };
+/* The page has the colour of the chosen board. The editor darkens its canvas with a filter, so the two dark ones are what the filter turns into the right colour.
+   A board can be opened on a device with another choice, so an untouched page is stored as PLAIN and never as one of these. */
+const PAPERS = { green: '#c3dcd5', black: '#e9ebea', white: '#f5f6f1' }, PLAIN = '#f5faff', boardNow = () => (document.documentElement.dataset.board ?? 'green') as keyof typeof PAPERS;
+const shown = (stored: string | null) => !stored || stored === PLAIN ? PAPERS[boardNow()] : stored, kept = (page: string) => page === PAPERS[boardNow()] ? PLAIN : page;
 const keyOf = (s: Scene) => [hashElementsVersion(s.shapes), s.shapes.length, s.app.viewBackgroundColor, s.app.gridModeEnabled].join();
 const picturesIn = (shapes: readonly Shape[]) => [...new Set(shapes.flatMap(s => s.type === 'image' && s.fileId && !s.isDeleted ? [s.fileId] : []))];
 const reason = (status: number): SaveState => status === 401 ? 'signedout' : status === 413 ? 'toobig' : status === 422 || status === 404 ? 'refused' : 'retry';
@@ -31,7 +33,7 @@ function connect(url: string, api: ExcalidrawImperativeAPI, doc: Doc, tell: (s: 
 
   const merge = (d: Doc) => {
     if (!scene || d.version <= version) return;
-    const mine = dirty(), app = mine ? scene.app : { ...scene.app, viewBackgroundColor: d.background ?? PAPER, gridModeEnabled: d.grid };
+    const mine = dirty(), app = mine ? scene.app : { ...scene.app, viewBackgroundColor: shown(d.background), gridModeEnabled: d.grid };
     const shapes = reconcileElements(scene.shapes, restoreElements(d.elements, null) as unknown as Parameters<typeof reconcileElements>[1], scene.app as AppState);
     version = d.version; stored = new Set(d.files); scene = { ...scene, shapes, app };
     if (!mine) saved = keyOf(scene);
@@ -51,7 +53,7 @@ function connect(url: string, api: ExcalidrawImperativeAPI, doc: Doc, tell: (s: 
       if (!r.ok) return reason(r.status);
       stored.add(id);
     }
-    const body = JSON.stringify({ base: version, background: s.app.viewBackgroundColor, grid: !!s.app.gridModeEnabled, elements: shapes });
+    const body = JSON.stringify({ base: version, background: kept(s.app.viewBackgroundColor), grid: !!s.app.gridModeEnabled, elements: shapes });
     const r = await fetch(url, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body, keepalive: body.length < 20_000 });
     if (r.status === 409) { merge(await r.json()); return 'saving'; }
     if (!r.ok) return reason(r.status);
@@ -89,12 +91,12 @@ function connect(url: string, api: ExcalidrawImperativeAPI, doc: Doc, tell: (s: 
 }
 
 type Skeleton = NonNullable<Parameters<typeof convertToExcalidrawElements>[0]>;
-const box = (id: string, x: number, y: number, width: number, text: string, strokeColor = '#1e1e1e') => ({ type: 'rectangle', id, x, y, width, height: 70, strokeColor, roundness: { type: 3 }, label: { text, fontSize: 20 }, customData: { from: id } });
+const box = (id: string, x: number, y: number, width: number, text: string, strokeWidth = 2) => ({ type: 'rectangle', id, x, y, width, height: 70, strokeWidth, roundness: { type: 3 }, label: { text, fontSize: 20 }, customData: { from: id } });
 const stepBox = (s: PlanStep, x: number, y: number) => box(s.id, x, y, 260, `${s.title}\n${s.note}`);
 
 /** A new board opens with the goal and the steps it already has, so planning does not start from an empty page. */
 function firstDrawing(goal: PlanGoal, steps: PlanStep[]) {
-  const top = box('goal', -230, 0, 460, `${goal.title}\n\nAchieved when: ${goal.done}\nDue ${goal.due}`, STROKE[goal.category]);
+  const top = box('goal', -230, 0, 460, `${goal.title}\n\nAchieved when: ${goal.done}\nDue ${goal.due}`, 4);
   const height = convertToExcalidrawElements([top] as Skeleton)[0].height, y = height + 130, left = -(steps.length * 260 + (steps.length - 1) * 50) / 2;
   return convertToExcalidrawElements([top, ...steps.flatMap((s, i) => {
     const x = left + i * 310, from = Math.max(-200, Math.min(200, x + 130));
@@ -151,10 +153,10 @@ export default memo(function Board({ goal, steps, save, tell }: { goal: PlanGoal
     api.updateScene({ elements: [...all, ...boxes], captureUpdate: CaptureUpdateAction.IMMEDIATELY }); api.scrollToContent(boxes, { animate: true, canvasOffsets: ROOM });
   }, [steps, api]);
 
-  if (doc === 'failed') return <div role="alert" className="grid h-full place-content-center justify-items-start gap-4 p-6"><p>The board could not be loaded. Nothing on it has changed.</p><button type="button" className="btn btn-main" onClick={load}>Try again</button></div>;
-  if (!doc) return <p role="status" className="grid h-full place-content-center text-muted">Opening the board</p>;
-  return <Excalidraw excalidrawAPI={setApi} theme="dark" name={goal.title} aiEnabled={false} autoFocus viewModeEnabled={goal.closed || undefined}
-    initialData={{ elements: doc.elements, appState: { viewBackgroundColor: doc.background ?? PAPER, gridModeEnabled: doc.grid }, scrollToContent: true }}
+  if (doc === 'failed') return <div role="alert" className="grid h-full place-content-center justify-items-start gap-4 p-6"><p>The board could not be loaded. Nothing on it has changed.</p><button type="button" className="btn btn-now" onClick={load}>Try again</button></div>;
+  if (!doc) return <p role="status" className="grid h-full place-content-center text-soft">Opening the board</p>;
+  return <Excalidraw excalidrawAPI={setApi} theme={boardNow() === 'white' ? 'light' : 'dark'} name={goal.title} aiEnabled={false} autoFocus viewModeEnabled={goal.closed || undefined}
+    initialData={{ elements: doc.elements, appState: { viewBackgroundColor: shown(doc.background), gridModeEnabled: doc.grid }, scrollToContent: true }}
     onChange={(shapes, app, files) => { latest.current = { shapes, app, files }; link.current?.change(latest.current); }}>
     <MainMenu>
       <MainMenu.DefaultItems.SaveAsImage /><MainMenu.DefaultItems.Export /><MainMenu.DefaultItems.LoadScene /><MainMenu.DefaultItems.SearchMenu /><MainMenu.DefaultItems.Help /><MainMenu.DefaultItems.ClearCanvas />

@@ -17,3 +17,4 @@ export const nice = (k: string, o: Intl.DateTimeFormatOptions = { day: 'numeric'
 export const clock = (d: Date | string) => new Date(d).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 /** Non-breaking spaces, so "1 h 25 min" never splits over two lines. */
 export const mins = (m: number) => { const r = Math.round(m); return (r < 60 ? `${r} min` : `${Math.floor(r / 60)} h${r % 60 ? ` ${r % 60} min` : ''}`).replaceAll(' ', '\u00a0'); };
+export const dueText = (due: string, now: string) => { const left = between(now, due); return left < 0 ? `${-left} ${left === -1 ? 'day' : 'days'} overdue` : left === 0 ? 'Due today' : left <= 14 ? `${left} ${left === 1 ? 'day' : 'days'} left` : `Due ${nice(due, due.slice(0, 4) === now.slice(0, 4) ? undefined : { day: 'numeric', month: 'short', year: 'numeric' })}`; };

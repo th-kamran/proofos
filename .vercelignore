@@ -11,3 +11,5 @@ tests
 *.tsbuildinfo
 next-env.d.ts
 public/excalidraw
+e2e
+playwright.config.ts

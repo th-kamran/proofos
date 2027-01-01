@@ -107,6 +107,21 @@ test('a timer survives midnight, but one left on for hours counts as zero', asyn
   const left = await add('Left running', '6 hours'); await O.closeForgotten(b);
   const t = await get(left); assert.equal(t.minutes, 0); assert.ok(t.timer_forgotten); assert.ok(!t.running_since);
 });
+test('proving a task also finishes it, but only on a locked, open day', async () => {
+  const u = await join('prover', 'letmein', '21'), words = (x: string) => `${x}: what I solved and understood today. `.repeat(4), prove = (task_id: string, x: string) => O.addEvidence(u, { kind: 'text', task_id, description: 'Worked solutions', body: words(x), complete: '1' }, null);
+  const one = await O.saveTask(u, T, task({ cue: 'After dinner, at my desk' })), two = await O.saveTask(u, T, task({ title: 'Second set', is_main: false }));
+  await prove(one, 'early'); assert.equal((await O.dayTasks(u, T)).find(t => t.id === one)!.status, 'planned'); // a draft is not a commitment yet
+  await O.savePlan(u, T, { outcomes: ['Both sets done'], commitments: '' }); await O.commitDay(u, T); await O.startTask(u, two); await prove(two, 'now');
+  const t = (await O.dayTasks(u, T)).find(t => t.id === two)!; assert.deepEqual([t.status, t.level, t.running_since], ['completed', 'attached', null]);
+  assert.equal((await O.dayTasks(u, T)).find(t => t.id === one)!.cue, 'After dinner, at my desk');
+  assert.equal((await Q.dayEntries(u, T)).length, 1); assert.equal((await Q.dayProofs(u, T)).length, 2);
+});
+test('search finds only your own tasks, goals and evidence, and treats % and _ as plain letters', async () => {
+  const u = await join('finder', 'letmein', '22'); await O.saveTask(u, T, task({ title: 'Finish 100% of the optics set' })); await O.saveTask(b, T, task({ title: 'Someone else studies optics', priority: 2, is_main: false })).catch(() => {});
+  assert.deepEqual((await Q.findAnything(u, 'OPTICS')).tasks.map(t => t.title), ['Finish 100% of the optics set']);
+  assert.equal((await Q.findAnything(u, '100%')).tasks.length, 1); assert.equal((await Q.findAnything(u, '1_0')).tasks.length, 0); assert.equal((await Q.findAnything(u, '%')).evidence.length, 0);
+  assert.equal((await Q.weekDays(u, shift(T, -3), shift(T, 3))).find(d => d.date === T)!.tasks, 1);
+});
 test('link checks refuse private addresses', () => {
   for (const ip of ['127.0.0.1', '10.1.1.1', '169.254.169.254', '192.168.0.1', '::1', 'fd00::1', '::ffff:10.0.0.1', '2002:7f00:1::']) assert.ok(!isPublicIp(ip), ip);
   assert.ok(isPublicIp('140.82.112.3')); assert.equal(parseLink('javascript:alert(1)'), null); assert.equal(parseLink('https://a:b@x.com'), null); assert.equal(parseLink('http://192.168.0.1/admin'), null); assert.equal(parseLink('http://[::1.2.3.4]/'), null); assert.ok(parseLink('https://github.com/a/b'));

@@ -11,21 +11,26 @@ A checkbox is a claim. Only submitted evidence counts as proof.
 - [Install it on an Android phone](#install-it-on-an-android-phone)
 - [Turn on the AI coach](#turn-on-the-ai-coach)
 - [Plan a goal on a board](#plan-a-goal-on-a-board)
+- [Sign-in with Neon Auth](#sign-in-with-neon-auth)
 - [Passwords and backups](#passwords-and-backups)
 - [Settings the app reads](#settings-the-app-reads)
 - [For developers](#for-developers)
 
 ## How a day works
 
-1. **Morning.** In Daily Missions, write the outcomes you want, add tasks and pick the main mission. Every task needs an estimate and a definition of done. When the plan is right, lock it. You can still add tasks after that, but they are marked as unplanned and do not count towards the score.
-2. **During the day.** Start and pause the timer, note what got in the way, and attach evidence as soon as a task is finished.
-3. **Night.** Answer the review and close the day. You have until the end of the next day. After that it closes by itself, exactly as it stands.
+1. **Morning.** In Daily Missions, write what must be true tonight, add tasks and pick the main mission. Every task needs an estimate and a definition of done. You can type the details into the title: `Solve 20 numericals 90m 19:30` fills in the time by itself. When the plan is right, lock it. You can still add tasks after that, but they are marked as unplanned and do not count towards the score.
+2. **During the day.** The Overview shows the one thing to do now. Start it, use Focus if you want nothing else on the screen, and press **Prove it** when it is finished. Proving a task also completes it.
+3. **Night.** Four short steps: the record, what happened, tomorrow, close it. You have until the end of the next day. After that the day closes by itself, exactly as it stands.
 
-| Mark | Meaning |
+Everything in the app uses one mark, the way a proof in maths ends with a solid block:
+
+| Block | Meaning |
 | --- | --- |
-| Hollow ring | Planned |
-| Half-filled ring | Completed. This is your own claim. |
-| White tick | Verified. You submitted evidence of it. |
+| Empty outline | Planned |
+| Shaded with chalk | Claimed. You say you did it. Time and goal numbers are shaded too, because you enter them yourself. |
+| Solid | Verified. You submitted evidence of it. |
+| Solid with a frame | Verified by a public link that anyone can open |
+| Struck through | Not done on a closed day |
 
 The app always says how strong the evidence is:
 
@@ -34,6 +39,8 @@ The app always says how strong the evidence is:
 - **Independently verifiable.** A public link that opened when the app tried it. It does not prove who made it.
 
 All days follow Nepal time, wherever you are.
+
+**Quick ways around.** `Ctrl K` opens search and every action. `P` proves something, `T` adds a task, `D` logs a distraction. On an Android phone, press and hold the app icon for the same shortcuts. Choose between the greenboard, the blackboard and the whiteboard in Settings. The choice is kept per device.
 
 ## The daily score
 
@@ -48,7 +55,7 @@ The score is out of 100. You can change the weights in Settings, for example to 
 | Health and discipline | 10 |
 | Planning accuracy | 5 |
 
-A P0 task counts 6, a P1 task 3 and a P2 task 1, so one critical task outweighs five optional ones. A task you claim without evidence earns half. For health and discipline tasks that cannot sensibly be proved, such as hygiene, keep **Self-report is enough** ticked in the plan and your word earns full credit. If an area has no tasks that day, its weight moves to the others. Working longer never adds points, and short sleep costs some.
+A P0 task counts 6, a P1 task 3 and a P2 task 1, so one critical task outweighs five optional ones. A task you claim without evidence earns half. For health and discipline tasks that cannot sensibly be proved, such as hygiene, keep **My word is enough** ticked in the plan and your word earns full credit. If an area has no tasks that day, its weight moves to the others. Working longer never adds points, and short sleep costs some.
 
 - **Victory:** the main mission and every P0 task have what they need, no P1 task is left undone, and the score is 70 or more.
 - **Partial victory:** priority work reached at least 30%.
@@ -93,7 +100,7 @@ This lets you use the app from any device. It needs two services, [Neon](https:/
 
 ### 3. Create your account
 
-Open the address Vercel shows, create your account and enter the code. Save the password in a password manager, because there is no reset by email.
+Open the address Vercel shows, create your account and enter the code. Save the password in a password manager. To be able to reset a forgotten password by email, set up [Neon Auth](#sign-in-with-neon-auth) as well.
 
 Every push to the `main` branch now updates the site.
 
@@ -157,7 +164,7 @@ The first line uses the sign-in, the second a key.
 
 ## Plan a goal on a board
 
-In Goals, choose **Plan this goal**. The board is the open-source [Excalidraw](https://excalidraw.com) editor: shapes, arrows, text, drawing, pictures, libraries, and diagrams from Mermaid text. It starts with the goal and its steps already drawn.
+In Goals, open a goal and choose **Plan it on a board**. The board is the open-source [Excalidraw](https://excalidraw.com) editor: shapes, arrows, text, drawing, pictures, libraries, and diagrams from Mermaid text. It starts with the goal and its steps already drawn.
 
 - It saves by itself, and says so when it cannot.
 - **Add a step** adds a smaller goal under this one and draws it on the board.
@@ -167,9 +174,26 @@ In Goals, choose **Plan this goal**. The board is the open-source [Excalidraw](h
 
 A board is a plan, so it never counts as evidence.
 
+## Sign-in with Neon Auth
+
+Without it, the app keeps passwords itself, and a forgotten one can only be replaced with a script. With [Neon Auth](https://neon.com/docs/auth/overview), Neon keeps the accounts and the passwords, and a code by email lets you choose a new one. It is free for a project of this size.
+
+1. In the [Neon console](https://console.neon.tech), open a project in Singapore and turn on **Auth**. It can be the project with your records or one of its own.
+2. Under **Domains**, add the address of your site, for example `https://your-app.vercel.app`. Turn off localhost.
+3. For email and password, choose verification by **code**, not by link. Leave "require verification" off.
+4. Copy the **Auth URL** and add it to Vercel as `NEON_AUTH_BASE_URL`, then redeploy.
+
+How it fits together:
+
+- An account from before keeps working. The next time you sign in, its password moves to Neon Auth and is deleted from the app's database. Your records stay where they are.
+- A Neon Auth account alone opens nothing. Who gets into the app is still decided by the app: the first account, and after that whoever has the `SIGNUP_CODE`.
+- The app keeps you signed in for 30 days by itself. If Neon Auth is down, you stay signed in, and only signing in has to wait.
+- Codes work for 5 minutes. They come from `auth@mail.myneon.app`, so look in the spam folder too. For many users, set up your own sender in Neon.
+- Confirm your email once in Settings. Then you know that the codes really reach you.
+
 ## Passwords and backups
 
-**Forgotten password.** This prints a temporary password and signs out every device:
+**Forgotten password.** With Neon Auth, choose **Forgot your password?** on the sign-in page. Without it, this prints a temporary password and signs out every device:
 
 ```powershell
 npm run reset-password -- you@example.com
@@ -193,6 +217,7 @@ On your computer, put these in `.env.local`. Copy `.env.example` to start. Git i
 | --- | --- | --- |
 | `DATABASE_URL` | Online | Postgres connection string. Without it, records are kept in `.data`. |
 | `SIGNUP_CODE` | Online | Every new account needs this code. Without it, the first account is free to create and nobody can sign up after it. |
+| `NEON_AUTH_BASE_URL` | Reset by email | The Auth URL of your Neon project. Without it, the app keeps the passwords itself. |
 | `ANTHROPIC_API_KEY` | AI coach | Claude API key. |
 | `ANTHROPIC_PROFILE` | AI coach on your computer | Uses the `ant auth login` sign-in instead of a key. |
 | `COACH_MODEL` | Never | Another Claude model for the coach. The standard is `claude-opus-5-6`. |
@@ -200,24 +225,26 @@ On your computer, put these in `.env.local`. Copy `.env.example` to start. Git i
 
 ## For developers
 
-Next.js, React, TypeScript, Tailwind CSS, Postgres and Recharts. Without `DATABASE_URL`, development uses an embedded Postgres (PGlite).
+Next.js, React, TypeScript, Tailwind CSS, Base UI and Postgres. Without `DATABASE_URL`, development uses an embedded Postgres (PGlite).
 
 ```powershell
-npm test
+npm test            # the rules, in a few seconds
+npm run test:e2e    # builds the app and uses it in Microsoft Edge, as a computer and as a phone
+npm run smoke -- https://your-app.vercel.app    # checks a running site from the outside
 npm run typecheck
-npm run build
 npm run migrate
 ```
 
-`npm test` uses throwaway databases in memory and never touches `DATABASE_URL`. To run the database tests on a real server, set `TEST_DATABASE_URL` to an empty database that has the migrations applied.
+`npm test` uses throwaway databases in memory and never touches `DATABASE_URL`. To run the database tests on a real server, set `TEST_DATABASE_URL` to an empty database that has the migrations applied. The browser tests use a database in memory and a stand-in for Neon Auth on this computer. They also check every page for accessibility problems on all three boards.
 
 | Folder | Contents |
 | --- | --- |
 | `app` | Pages, server actions (`actions.ts`) and the routes for files, boards and the download |
-| `components` | Forms, charts and the goal board |
-| `lib` | The rules. `ops.ts` makes every change to a record, `queries.ts` reads, `score.ts` scores a day, `insights.ts` finds patterns, `coach.ts` talks to Claude, `auth.ts` handles accounts |
+| `components` | `ui.tsx` has the block and everything built from it, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `shell.tsx` the frame and the search menu |
+| `lib` | The rules. `ops.ts` makes every change to a record, `queries.ts` reads, `score.ts` scores a day, `insights.ts` finds patterns, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth |
 | `migrations` | The database schema as numbered SQL files. To change it, add a new file and leave the old ones alone |
-| `scripts` | Migrations, password reset and the board's fonts |
-| `tests` | Scoring, daily work, accounts and boards |
+| `scripts` | Migrations, password reset, the smoke check and the board's fonts |
+| `tests` | Scoring, daily work, accounts, Neon Auth and boards |
+| `e2e` | Browser tests |
 
-The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports` and `goal_plans`. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are stored as scrypt hashes, sign-in attempts are limited, and uploaded files are only served to their owner.
+The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports` and `goal_plans`. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are kept by Neon Auth, or without it as scrypt hashes. Sign-in attempts are limited, and uploaded files are only served to their owner.

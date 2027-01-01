@@ -7,6 +7,29 @@ export const getDay = async (uid: string, date: string) => {
   const [[day], tasks] = await Promise.all([q('select * from days where user_id = $1 and date = $2', [uid, date]), dayTasks(uid, date)]);
   return { day: (day ?? { date, outcomes: [], commitments: '' }) as Row, tasks };
 };
+/** What was attached to the tasks of one day. */
+export const dayProofs = (uid: string, date: string) => q('select e.id, e.task_id, e.code, e.kind, e.description, e.status, e.file_id, e.url from evidence e join tasks t on t.user_id = e.user_id and t.id = e.task_id where e.user_id = $1 and t.date = $2 order by e.submitted_at', [uid, date]);
+/** When the timer ran for the tasks of one day. Minutes added by hand have no time of day, so they are not part of this. */
+export const dayEntries = (uid: string, date: string) => q(`select x.id, x.task_id, t.title, t.status, x.started_at, coalesce(x.ended_at, now()) as ended_at, x.ended_at is null as running from time_entries x join tasks t on t.user_id = x.user_id and t.id = x.task_id
+  where x.user_id = $1 and t.date = $2 and x.manual_minutes is null and not x.auto_stopped order by x.started_at`, [uid, date]);
+export const yearDays = (uid: string, year: string) => q("select date, committed_at, outcome, score, auto_closed from days where user_id = $1 and date between $2 and $3 order by date", [uid, `${year}-01-01`, `${year}-12-31`]);
+/** One week of days for moving around: which were planned, locked and closed. */
+export const weekDays = (uid: string, from: string, to: string) => q('select d.date, d.committed_at, d.closed_at, d.outcome, (select count(*)::int from tasks t where t.user_id = d.user_id and t.date = d.date and t.drop_reason is null) as tasks from days d where d.user_id = $1 and d.date between $2 and $3', [uid, from, to]);
+/** The few things every page needs: today's tasks, open goals to link to, and distractions that were named before. */
+export async function getShell(uid: string, date: string) {
+  const [{ day, tasks }, goals, slips] = await Promise.all([getDay(uid, date), q(`select id, level, title, category, status from goals where user_id = $1 and status = 'active'`, [uid]), q(`select min(what) as what from distractions where user_id = $1 and kind = 'distraction' group by lower(what) order by count(*) desc, max(date) desc limit 12`, [uid])]);
+  return { day, tasks, goals, known: slips.map(s => s.what as string) };
+}
+/** For the command menu: tasks, goals and evidence that contain the words. */
+export async function findAnything(uid: string, words: string) {
+  const like = `%${words.slice(0, 80).replace(/[\\%_]/g, '\\$&')}%`;
+  const [tasks, goals, evidence] = await Promise.all([
+    q(`select id, title, date, status from (select distinct on (lower(title)) id, title, date, status from tasks where user_id = $1 and drop_reason is null and (title ilike $2 or done_definition ilike $2) order by lower(title), date desc) x order by date desc limit 6`, [uid, like]),
+    q(`select id, title, level from goals where user_id = $1 and status = 'active' and title ilike $2 order by due_date limit 4`, [uid, like]),
+    q(`select id, code, description, date from evidence where user_id = $1 and (code ilike $2 or description ilike $2) order by date desc limit 6`, [uid, like]),
+  ]);
+  return { tasks, goals, evidence };
+}
 export const getSlips = (uid: string, date: string) => q(`select x.id, x.kind, x.what, x.minutes, x.planned_minutes, x.why, t.title as avoided, ${REMOVABLE} as removable from distractions x left join tasks t on t.user_id = x.user_id and t.id = x.avoided_task_id where x.user_id = $1 and x.date = $2 order by x.created_at`, [uid, date]);
 export const unfinished = (uid: string, before: string) => q(`select t.id, t.date, t.title, t.priority, t.category, t.carried from tasks t
   where t.user_id = $1 and t.date < $2 and t.date >= $3 and t.status = 'planned' and t.drop_reason is null and not t.self_report_ok

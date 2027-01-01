@@ -1,11 +1,12 @@
-import { MetricChart } from './charts.tsx';
+import { MetricPlot } from './charts.tsx';
+import { Block } from './ui.tsx';
 import { nice } from '@/lib/dates.ts';
 import type { Row } from '@/lib/db.ts';
-export function Metric({ g }: { g: Row }) {
-  const pct = Math.round(g.progress * 100);
-  return <div className="grid max-w-[520px] gap-2 py-1">
-    <p>{g.metric_name}: <strong className="text-xl">{g.current}</strong> <span className="text-muted">now, from {g.metric_start}, target {g.metric_target}</span></p>
-    <div role="img" aria-label={`${pct}% of the way`} className="flex items-center gap-3"><div className="h-2.5 flex-1 overflow-hidden rounded-[4px] border border-claim"><div className="h-full bg-ink" style={{ width: `${pct}%` }} /></div><span className="text-sm text-muted">{pct}%</span></div>
-    {g.updates.length > 0 ? <><p className="text-sm text-muted">Last updated {nice(g.updates.at(-1).date)}{g.updates.at(-1).note && `: ${g.updates.at(-1).note}`}</p>{g.updates.length > 1 && <MetricChart name={g.metric_name} target={g.metric_target} start={g.metric_start} points={g.updates.map((x: Row) => ({ date: x.date, value: x.value, note: x.note }))} />}</> : <p className="text-sm text-muted">Not updated yet.</p>}
-  </div>;
+/** A goal's number. It is shaded like a claim, because you enter it yourself. */
+export function Metric({ g, plot = true }: { g: Row; plot?: boolean }) {
+  const last = g.updates.at(-1), pct = Math.round(g.progress * 100);
+  return <div className="grid gap-2.5"><p><span className="text-soft">{g.metric_name}</span> <strong className="text-2xl font-semibold [font-stretch:84%]">{g.current}</strong> <span className="text-soft">from {g.metric_start}, target {g.metric_target}</span></p>
+    <div role="img" aria-label={`${pct}% of the way`}><Block state="running" size={0} fill={g.progress} className="h-[18px]" /></div>
+    <p className="text-sm text-soft">{last ? `${pct}% of the way. Last updated ${nice(last.date)}${last.note ? `: ${last.note}` : ''}` : 'Not updated yet.'}</p>
+    {plot && g.updates.length > 1 && <div className="mt-3"><MetricPlot name={g.metric_name} target={g.metric_target} start={g.metric_start} points={g.updates.map((x: Row) => ({ date: x.date, value: x.value, note: x.note }))} /></div>}</div>;
 }

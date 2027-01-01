@@ -47,7 +47,7 @@ export function computeScore(all: ScoreTask[], sleep: number | null, weights: We
   let outcome: Outcome;
   if (vital.length && !open.length && total >= 70) { outcome = 'victory'; reasons.push('The main mission and every P0 task are done with the evidence they needed, and no important task was left undone.'); }
   else {
-    for (const t of open) reasons.push(t.status === 'completed' ? `"${t.title}" is claimed but has no evidence.` : `"${t.title}" was not completed.`);
+    for (const t of open) reasons.push(t.status === 'completed' ? `“${t.title}” is claimed but has no evidence.` : `“${t.title}” was not completed.`);
     if (!open.length) reasons.push(`Important work is done, but the score of ${total} is under the 70 a victory needs.`);
     outcome = priority >= 30 ? 'partial' : 'missed';
     reasons.push(outcome === 'partial' ? `Priority work reached ${Math.round(priority)}%, which counts as meaningful progress.` : `Priority work reached ${Math.round(priority)}%, under the 30% that counts as meaningful progress.`);

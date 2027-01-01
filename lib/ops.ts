@@ -46,10 +46,10 @@ async function openTask(t: Q, uid: string, id: unknown) {
 
 /* Planning */
 const TaskInput = z.object({
-  title: text(140, 4, 'Name the task.'), done_definition: text(600, 12, 'Say exactly what finished looks like, for example "20 numericals solved and mistakes listed".'),
+  title: text(140, 4, 'Name the task.'), done_definition: text(600, 12, 'Say exactly what finished looks like, for example “20 numericals solved and mistakes listed”.'),
   category: Cat, priority: Num(0, 2, 'Choose a priority.'), est_minutes: Num(5, 600, 'Estimate between 5 and 600 minutes.').pipe(z.number().int()),
   scheduled_time: z.preprocess(v => v || null, z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid time.').nullable()),
-  goal_id: OptId, is_main: Flag, self_report_ok: Flag,
+  cue: text(120).optional().default(''), goal_id: OptId, is_main: Flag, self_report_ok: Flag,
 }).refine(t => t.done_definition.toLowerCase() !== t.title.toLowerCase(), 'The definition of done has to say more than the title.');
 
 export async function saveTask(uid: string, date: unknown, input: unknown, id?: unknown) {
@@ -67,13 +67,13 @@ export async function saveTask(uid: string, date: unknown, input: unknown, id?: 
     const late = !!day.committed_at;
     if (late) v.is_main = false;
     if (v.is_main) await t('update tasks set is_main = false where user_id = $1 and date = $2', [uid, d]);
-    const vals = [v.title, v.done_definition, v.category, v.priority, v.est_minutes, v.scheduled_time, v.goal_id, v.is_main, v.self_report_ok];
+    const vals = [v.title, v.done_definition, v.category, v.priority, v.est_minutes, v.scheduled_time, v.goal_id, v.is_main, v.self_report_ok, v.cue];
     if (id) {
-      const r = await t(`update tasks set title=$4, done_definition=$5, category=$6, priority=$7, est_minutes=$8, scheduled_time=$9, goal_id=$10, is_main=$11, self_report_ok=$12 where user_id=$1 and date=$2 and id=$3 returning id`, [uid, d, Id.parse(id), ...vals]);
+      const r = await t(`update tasks set title=$4, done_definition=$5, category=$6, priority=$7, est_minutes=$8, scheduled_time=$9, goal_id=$10, is_main=$11, self_report_ok=$12, cue=$13 where user_id=$1 and date=$2 and id=$3 returning id`, [uid, d, Id.parse(id), ...vals]);
       if (!r.length) throw new UserError('That task could not be found.');
       return r[0].id as string;
     }
-    return (await t(`insert into tasks (user_id, date, late, title, done_definition, category, priority, est_minutes, scheduled_time, goal_id, is_main, self_report_ok) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) returning id`, [uid, d, late, ...vals]))[0].id as string;
+    return (await t(`insert into tasks (user_id, date, late, title, done_definition, category, priority, est_minutes, scheduled_time, goal_id, is_main, self_report_ok, cue) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`, [uid, d, late, ...vals]))[0].id as string;
   });
 }
 export const deleteTask = (uid: string, id: unknown) => tx(async t => {
@@ -150,7 +150,7 @@ export const saveNotes = (uid: string, id: unknown, input: { notes: unknown; obs
 });
 
 /* Evidence */
-const EvidenceInput = z.object({ kind: z.enum(['text', 'image', 'document', 'link', 'manual']), task_id: OptId, category: Cat.optional(), description: text(300, 5, 'Describe what this evidence shows.'), body: text(20000).optional().default(''), url: z.string().max(2000).optional().default('') });
+const EvidenceInput = z.object({ kind: z.enum(['text', 'image', 'document', 'link', 'manual']), task_id: OptId, category: Cat.optional(), description: text(300, 5, 'Describe what this evidence shows.'), body: text(20000).optional().default(''), url: z.string().max(2000).optional().default(''), complete: z.preprocess(v => v === '1' || v === true, z.boolean()) });
 export type Upload = { name: string; bytes: Uint8Array; thumb?: Uint8Array | null };
 export async function addEvidence(uid: string, input: unknown, file?: Upload | null) {
   const v = EvidenceInput.parse(input);
@@ -172,12 +172,12 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
     if (file.thumb && (v.kind !== 'image' || file.thumb.length > 80_000 || !IMAGE.includes(sniff(file.thumb) ?? ''))) file.thumb = null;
   }
   return tx(async t => {
-    let date = today(), category = v.category, after = false;
+    let date = today(), category = v.category, after = false, finish = false;
     if (v.task_id) {
-      const [task] = await t('select t.date, t.category, d.closed_at from tasks t join days d on d.user_id = t.user_id and d.date = t.date where t.user_id = $1 and t.id = $2', [uid, v.task_id]);
+      const [task] = await t('select t.date, t.category, t.status, d.closed_at, d.committed_at from tasks t join days d on d.user_id = t.user_id and d.date = t.date where t.user_id = $1 and t.id = $2', [uid, v.task_id]);
       if (!task) throw new UserError('That task could not be found.');
       if (task.date > date) throw new UserError('That day has not started yet.');
-      date = task.date; category = task.category; after = !!task.closed_at;
+      date = task.date; category = task.category; after = !!task.closed_at; finish = v.complete && !after && !!task.committed_at && task.status !== 'completed';
     }
     if (!category) throw new UserError('Choose an area.');
     if (v.kind === 'text') { const [same] = await t(`select code from evidence where user_id = $1 and kind = 'text' and md5(body) = md5($2) limit 1`, [uid, v.body]); if (same) throw new UserError(`This exact text is already in the vault as ${same.code}. New work needs new evidence.`); }
@@ -191,6 +191,10 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
     const [{ evidence_seq }] = await t('update users set evidence_seq = evidence_seq + 1 where id = $1 returning evidence_seq', [uid]);
     const code = `EV-${date.slice(0, 4)}-${String(evidence_seq).padStart(4, '0')}`;
     await t('insert into evidence (user_id, code, task_id, date, category, kind, description, body, url, file_id, status, status_note, after_close) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)', [uid, code, v.task_id, date, category, v.kind, v.description, v.body, url, fileId, status, note, after]);
+    if (finish) { // proving a task also finishes it
+      await t('update time_entries set ended_at = now() where user_id = $1 and task_id = $2 and ended_at is null', [uid, v.task_id]);
+      await t(`update tasks set status = 'completed', completed_at = now() where user_id = $1 and id = $2`, [uid, v.task_id]);
+    }
     return { code, after, unproven: v.kind === 'link' && status === 'self_reported' };
   });
 }
@@ -205,7 +209,7 @@ export const removeEvidence = (uid: string, id: unknown) => tx(async t => {
 /* Closing a day */
 const Review = z.object({
   sleep_hours: Num(0, 16, 'Enter last night\'s sleep in hours, between 0 and 16.'), difficult: Flag,
-  distracted: text(1000, 2, 'Answer what distracted you. "Nothing" is a valid answer if it is true.'), achievement: text(1000, 2, 'Name your biggest achievement, even a small one.'), change: text(1000, 5, 'Write one thing to change tomorrow.'), unfinished: text(1000).optional().default(''),
+  distracted: text(1000, 2, 'Answer what distracted you. “Nothing” is a valid answer if it is true.'), achievement: text(1000, 2, 'Name your biggest achievement, even a small one.'), change: text(1000, 5, 'Write one thing to change tomorrow.'), unfinished: text(1000).optional().default(''),
 });
 async function settle(t: Q, uid: string, date: string, extra: { review?: Row; sleep: number | null; difficult: boolean; auto: boolean }) {
   const [u] = await t('select settings from users where id = $1', [uid]);

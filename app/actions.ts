@@ -19,10 +19,13 @@ const problem = (e: unknown): Result => {
   return { ok: false, message: 'Something went wrong on the server and nothing was saved. Try again.' };
 };
 
-export async function enter(mode: 'in' | 'up', fd: FormData): Promise<Result> {
+const from = async () => { const h = await headers(); return { ip: h.get('x-forwarded-for')?.split(',')[0].trim() || 'local', origin: h.get('origin') }; };
+/** Signing in and up, and a new password with a code from an email. */
+export async function enter(mode: 'in' | 'up' | 'code' | 'reset', fd: FormData): Promise<Result> {
   try {
-    const ip = (await headers()).get('x-forwarded-for')?.split(',')[0].trim() || 'local', get = (k: string) => fd.get(k);
-    await setSession(mode === 'up' ? await A.signUp({ email: get('email'), password: get('password'), name: get('name'), code: get('code'), ip }) : await A.signIn({ email: get('email'), password: get('password'), ip }));
+    const where = await from(), email = fd.get('email'), password = fd.get('password'), code = fd.get('code');
+    if (mode === 'code') { await A.sendResetCode({ email, ...where }); return { ok: true, message: '' }; }
+    await setSession(mode === 'up' ? await A.signUp({ email, password, name: fd.get('name'), code, ...where }) : mode === 'reset' ? await A.resetPassword({ email, password, code, ...where }) : await A.signIn({ email, password, ...where }));
   } catch (e) { return problem(e); }
   redirect('/');
 }
@@ -46,7 +49,8 @@ const ops: Record<string, (u: Row, f: Row, fd: FormData) => Promise<string | voi
   addEvidence: async (u, f, fd) => {
     const file = fd.get('file'), small = fd.get('thumb'), read = async (x: File) => new Uint8Array(await x.arrayBuffer());
     const up = file instanceof File && file.size ? { name: file.name, bytes: await read(file), thumb: small instanceof File && small.size ? await read(small) : null } : null;
-    const r = await O.addEvidence(u.id, f, up); return `Saved as ${r.code}.${r.unproven ? ' The page did not open for everyone, so it only counts as your own record. Add a screenshot to prove it.' : ''}${r.after ? ' The day was already closed, so its score stays the same.' : ''}`;
+    const r = await O.addEvidence(u.id, f, up);
+    return `${r.unproven || f.kind === 'manual' ? 'Saved' : 'Proof saved'} as ${r.code}.${r.unproven ? ' The page did not open for everyone, so it only counts as your own record. Add a screenshot to prove it.' : ''}${r.after ? ' The day was already closed, so its score stays the same.' : ''}`;
   },
   removeEvidence: async (u, f) => { await O.removeEvidence(u.id, f.id); },
   closeDay: async (u, f) => { await O.closeDay(u.id, f.date, f); },
@@ -57,7 +61,11 @@ const ops: Record<string, (u: Row, f: Row, fd: FormData) => Promise<string | voi
   goalMetric: async (u, f) => { await O.updateGoalMetric(u.id, f.id, f); return 'Number saved.'; },
   starterGoals: async u => { await loadStarter(u.id); },
   saveSettings: async (u, f) => { await O.saveSettings(u.id, f); return 'Settings saved. Days you already closed keep their scores.'; },
-  changePassword: async (u, f) => { await A.changePassword(u.id, f.current, f.next, (await sessionToken())!); return 'Password changed. Other devices were signed out.'; },
+  changePassword: async (u, f) => { await A.changePassword(u.id, f.current, f.next, (await sessionToken())!, (await from()).origin); return 'Password changed. Other devices were signed out.'; },
+  signOutOthers: async u => { await A.signOutOthers(u.id, (await sessionToken())!); return 'Every other device is signed out.'; },
+  moveToNeon: async (u, f) => { await A.moveToNeon(u.id, f.password, (await from()).origin); return 'Done. A forgotten password can now be reset by email.'; },
+  sendConfirmCode: async u => { await A.sendConfirmCode(u, (await from()).origin); return 'The code is on its way.'; },
+  confirmEmail: async (u, f) => { await A.confirmEmail(u, f.code, (await from()).origin); return 'Your email is confirmed.'; },
   askCoach: async (u, f) => {
     const kind = ['daily', 'weekly', 'monthly', 'question'].includes(f.kind) ? f.kind : 'question', text = String(f.question ?? '').trim().slice(0, 1000);
     if (kind === 'question' && text.length < 5) throw new UserError('Write your question first.');
