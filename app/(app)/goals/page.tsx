@@ -9,6 +9,7 @@ import { getDay, getGoals } from '@/lib/queries.ts';
 import { dueText, nice, shift, today, weekStart } from '@/lib/dates.ts';
 import { LEVEL_NAME } from '@/lib/labels.ts';
 import { LEVELS } from '@/lib/ops.ts';
+import { starterIsFor } from '@/lib/starter.ts';
 import { CATEGORIES, type Category } from '@/lib/score.ts';
 import type { Row } from '@/lib/db.ts';
 export const metadata: Metadata = { title: 'Goals' };
@@ -20,7 +21,8 @@ export default async function Goals() {
   const heads = [['Year', now.slice(0, 4)], ['Quarter', `${month(q + 1)} to ${month(q + 3)}`], ['Month', month(+now.slice(5, 7))], ['Week', `${nice(week, week.slice(5, 7) === end.slice(5, 7) ? { day: 'numeric' } : undefined)} to ${nice(end)}`], ['Today', nice(now)]];
   return <GoalHost goals={goals.map(g => view(g, goals))} now={now}><div className="grid gap-10">
     <Head title="Goals" aside={goals.length > 0 && <GoalDialog now={now} label={<><Icon name="plus" size={18} />Add a year goal</>} />}>{goals.length > 0 && 'Each goal steps down from the year to today. Work you link to a step also counts for the goals it belongs to.'}</Head>
-    {!goals.length && <section className="grid max-w-[620px] justify-items-start gap-5"><p className="text-2xl leading-snug">Start from the objectives you wrote for 2027.</p><p className="text-lg text-soft">This adds all five: the top 10 in class from rank 224, Zeyks, Uhaam, health and discipline. Each comes with a first step for January to March, and you can edit every word.</p><div className="flex flex-wrap gap-2.5"><Do op="starterGoals" className="btn btn-now !min-h-13 !px-7 !text-lg" busy="Adding">Add my 2027 objectives</Do><GoalDialog now={now} label="Write my own" className="btn !min-h-13" /></div></section>}
+    {!goals.length && (starterIsFor(u.name) ? <section className="grid max-w-[620px] justify-items-start gap-5"><p className="text-2xl leading-snug">Start from the objectives you wrote for 2027.</p><p className="text-lg text-soft">This adds all five: the top 10 in class from rank 224, Zeyks, Uhaam, health and discipline. Each comes with a first step for January to March, and you can edit every word.</p><div className="flex flex-wrap gap-2.5"><Do op="starterGoals" className="btn btn-now !min-h-13 !px-7 !text-lg" busy="Adding">Add my 2027 objectives</Do><GoalDialog now={now} label="Write my own" className="btn !min-h-13" /></div></section>
+      : <section className="grid max-w-[620px] justify-items-start gap-5"><p className="text-2xl leading-snug">Where should this year lead?</p><p className="text-lg text-soft">Start with one goal for the year and how you will know that you reached it. Then step it down to what you do this week.</p><GoalDialog now={now} label="Write your first goal" className="btn btn-now !min-h-13 !px-7 !text-lg" /></section>)}
     {roots.length > 0 && <div><div aria-hidden="true" className="grid grid-cols-5 border-b border-line pb-3 max-lg:hidden">{heads.map(([a, b]) => <p key={a} className="pr-5"><strong className="block font-semibold">{a}</strong><span className="text-sm text-soft">{b}</span></p>)}</div>
       <ul className="rows">{roots.map(g => <li key={g.id} className="py-6 lg:py-5"><Rung g={g} live={live} tasks={tasks} now={now} /></li>)}</ul></div>}
     {goals.length > 0 && !live.length && <Empty>Every goal is closed. Add the next one.</Empty>}

@@ -20,4 +20,8 @@ for (const [board, part] of [['green', 0], ['green', 1], ['black', 2], ['white',
   await page.goto('/missions'); await page.getByRole('button', { name: /^Anticonstitutionnellement/ }).first().click(); await expect(sheet(page)).toBeVisible(); await page.waitForTimeout(600); await check('the task panel');
   await sheet(page).getByRole('button', { name: 'Add more proof' }).click(); await page.waitForTimeout(100); await check('the proof panel');
 });
-test('the sign-in page is readable', async ({ page }) => { await page.goto('/login'); await page.waitForTimeout(2200); const { violations } = await new AxeBuilder({ page }).withTags(RULES).analyze(); expect(violations.map(v => v.id)).toEqual([]); });
+test('signing in and signing up are readable', async ({ page }) => {
+  const check = async (where: string) => { const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(wide, `${where} is wider than the screen`).toBeLessThanOrEqual(0); const { violations } = await new AxeBuilder({ page }).withTags(RULES).analyze(); expect(violations.map(v => `${where}: ${v.id}`)).toEqual([]); };
+  await page.goto('/signup'); await page.waitForTimeout(2200); await check('signing up'); await page.goto('/login'); await page.waitForTimeout(2200); await check('signing in');
+  await page.getByLabel('Email').fill('nobody@example.test'); await page.getByLabel('Password', { exact: true }).fill('not a password'); await page.getByRole('button', { name: 'Sign in' }).click(); await expect(page.getByText('do not match')).toBeVisible(); await check('a wrong password');
+});

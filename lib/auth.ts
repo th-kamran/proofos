@@ -1,6 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual, createHash } from 'node:crypto';
 import { z } from 'zod';
-import { q, tx, type Q, type Row } from './db.ts';
+import { q, type Row } from './db.ts';
 import { UserError } from './errors.ts';
 import { neon, neonOn, type Account, type Refusal } from './neon.ts';
 
@@ -27,7 +27,6 @@ async function openSession(userId: string) {
   await q('delete from sessions where expires_at < now()');
   return token;
 }
-export const canSignUpFreely = async () => (await q('select 1 from users limit 1')).length === 0;
 
 /** Refuses more than a set number of attempts in 15 minutes. Returns a way to count one more. */
 async function limit(keys: Record<string, number>) {
@@ -36,28 +35,24 @@ async function limit(keys: Record<string, number>) {
   if (tries.some(r => r.n >= keys[r.key])) throw new UserError('Too many attempts. Wait 15 minutes, then try again.');
   return () => q('insert into login_attempts (key) select unnest($1::text[])', [Object.keys(keys)]);
 }
-/** The first account is free to create. Once SIGNUP_CODE is set, every new account needs it, the first one included. */
+/** Anyone can create an account of their own. Once SIGNUP_CODE is set, only people who know the code can. */
 export async function signUp(input: { email: unknown; password: unknown; name: unknown; code: unknown } & From) {
   const email = Email.parse(input.email), password = Password.parse(input.password), name = z.string().trim().min(1, 'Enter your name.').max(60).parse(input.name);
-  const want = process.env.SIGNUP_CODE, wrong = await limit({ [`${input.ip}|sign-up`]: 8, [input.ip]: 40 });
-  if (want && input.code !== want) { await wrong(); throw new UserError('That sign-up code is not right.'); }
-  const allowed = async (run: Q) => {
-    if (!want && (await run('select 1 from users limit 1')).length) throw new UserError('This is a private system. It does not take new accounts.');
-    if ((await run('select 1 from users where email = $1', [email])).length) throw new UserError('An account with this email already exists. Sign in instead.');
-  };
+  const want = process.env.SIGNUP_CODE, knows = input.code === want, count = await limit({ [`${input.ip}|sign-up`]: 8, [input.ip]: 40 });
+  if (!want || !knows) await count(); // guesses at the code are limited, and so are new accounts where no code is needed
+  if (want && !knows) throw new UserError('That sign-up code is not right.');
+  const taken = new UserError('An account with this email already exists.');
+  if ((await q('select 1 from users where email = $1', [email])).length) throw taken; // asked first, so that a refused sign-up leaves nothing behind in Neon Auth
   let account: Account | null = null;
   if (neonOn()) {
-    await allowed(q); // asked first, so that a refused sign-up leaves nothing behind in Neon Auth
     const n = neon(input.origin), r = await n.signUp(email, password, name), found = r === 'exists' ? await n.signIn(email, password) : r;
     if (typeof found === 'string') throw new UserError(found === 'weak' ? CODE.weak! : 'This email already has a sign-in with a different password. Enter that password.');
     account = found;
   }
   const hash = account ? null : await hashPassword(password);
-  return openSession(await tx(async t => {
-    await t('lock table users in exclusive mode'); // two first sign-ups cannot both slip through
-    await allowed(t);
-    return (await t('insert into users (email, name, password_hash, auth_id, email_confirmed) values ($1, $2, $3, $4, $5) returning id', [email, name, hash, account?.id ?? null, !!account?.emailVerified]))[0].id as string;
-  }));
+  const [u] = await q('insert into users (email, name, password_hash, auth_id, email_confirmed) values ($1, $2, $3, $4, $5) on conflict (email) do nothing returning id', [email, name, hash, account?.id ?? null, !!account?.emailVerified]);
+  if (!u) throw taken; // someone was a moment faster
+  return openSession(u.id);
 }
 
 /** Moves an account from before Neon Auth there. Its password was checked here a moment ago. */
@@ -94,7 +89,7 @@ export async function sendResetCode(input: { email: unknown } & From) {
   if (!neonOn()) throw new UserError(NO_MAIL);
   const email = Email.parse(input.email), count = await limit({ [`${input.ip}|code`]: 6, [`${email}|code`]: 4 }), [u] = await q('select name, auth_id from users where email = $1', [email]);
   await count();
-  if (!u) return; // the answer is the same, so nobody can find out which emails have an account
+  if (!u) throw new UserError('There is no account with this email.'); // signing up tells as much, and waiting for a code that never comes helps nobody
   const n = neon(input.origin);
   if (!u.auth_id) await n.signUp(email, randomBytes(24).toString('base64url'), u.name); // an account from before Neon Auth gets one there, which only the code can open
   await n.sendCode(email, 'forget-password');

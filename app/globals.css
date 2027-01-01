@@ -149,7 +149,8 @@ main:has([data-composing]) .lock .btn-now { border-color: var(--faint); backgrou
   main:has([data-composing]) .lock { display: none; }
   body:has(main :is(textarea, input:not([type=checkbox], [type=radio], [type=range], [type=date], [type=time])):focus) :is(.tabbar, .lock) { display: none; }
 }
-/* The sign-in page draws the three states once, in order. */
+/* The sign-in page has a dark half that reaches the edge of the window. It also draws the three states once, in order. */
+:root:has([data-door]) { scrollbar-gutter: auto; }
 @layer components {
   .draw li:nth-child(2) .blk::before { transition-delay: .25s; } .draw li:nth-child(3) .blk::before { transition-delay: .7s; } .draw li:nth-child(3) .blk::after { transition-delay: 1.05s; } .draw li:nth-child(3) .blk { transition-delay: 0s, 1.6s; }
   @starting-style { .draw .blk[data-s=verified] { background-color: transparent; } .draw .blk::before, .draw .blk::after { clip-path: polygon(-24px 0, -24px 0, -44px 100%, -44px 100%); } }

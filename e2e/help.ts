@@ -12,15 +12,15 @@ export const test = base.extend<{ quiet: void }>({
 export { expect };
 let n = 0;
 export const newEmail = (name: string) => `${name}-${process.pid}-${++n}@example.test`;
-/** Creates a new account through the sign-in page and lands on the Overview. */
-export async function join(page: Page, name: string) {
-  const email = newEmail(name);
-  await page.goto('/login');
-  const other = page.getByRole('button', { name: 'Create an account with a code' }); // not there for the very first account, which starts on the form itself
-  await expect(other.or(page.getByLabel('Name', { exact: true }))).toBeVisible(); if (await other.isVisible()) await other.click();
-  await page.getByLabel('Name', { exact: true }).fill('Test Person'); await page.getByLabel('Email').fill(email); await page.getByLabel('Password', { exact: true }).fill(PASSWORD); await page.getByLabel('Sign-up code').fill('browser-tests');
-  await page.getByRole('button', { name: 'Create account' }).click(); await expect(page).toHaveURL('/');
+/** New accounts are limited per address, so every test person has an address of their own. */
+export const elsewhere = (page: Page) => page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.${process.pid % 250}.${Math.floor(++n / 250)}.${n % 250}` });
+/** Creates a new account through the sign-up page and lands on the Overview. */
+export async function join(page: Page, name: string, person = 'Kamran Test') {
+  const email = newEmail(name); await elsewhere(page); await page.goto('/signup'); await signUp(page, email, person); await expect(page).toHaveURL('/');
   return email;
+}
+export async function signUp(page: Page, email: string, person = 'Kamran Test', password = PASSWORD) {
+  await page.getByLabel('Name', { exact: true }).fill(person); await page.getByLabel('Email').fill(email); await page.getByLabel('Password', { exact: true }).fill(password); await page.getByRole('button', { name: 'Create account' }).click();
 }
 /** Plans today with tasks written as [title, done when], locks it, and ends on the Missions page. */
 export async function planToday(page: Page, tasks: [string, string][]) {

@@ -70,7 +70,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:4330 and create your account.
+Open http://localhost:4330 and choose **Create account**.
 
 Your records are kept in the `.data` folder on this computer. It is never uploaded to GitHub, so if you use the app this way, stop it now and then and copy that folder somewhere safe. An account made here is separate from an account on the online version.
 
@@ -89,18 +89,17 @@ This lets you use the app from any device. It needs two services, [Neon](https:/
 
 1. Sign in to Vercel with the GitHub account that owns this repository.
 2. Start a new project and import this repository. If it is not in the list, use **Adjust GitHub App Permissions**.
-3. Before you deploy, add these environment variables:
+3. Before you deploy, add this environment variable:
 
    | Name | Value |
    | --- | --- |
    | `DATABASE_URL` | The connection string from Neon |
-   | `SIGNUP_CODE` | A long code you make up. Nobody can create an account without it, so a stranger who finds the address cannot take the first one. |
 
 4. Click **Deploy**. The tables are created during the build.
 
 ### 3. Create your account
 
-Open the address Vercel shows, create your account and enter the code. Save the password in a password manager. To be able to reset a forgotten password by email, set up [Neon Auth](#sign-in-with-neon-auth) as well.
+Open the address Vercel shows and choose **Create account**. Save the password in a password manager. To be able to reset a forgotten password by email, set up [Neon Auth](#sign-in-with-neon-auth) as well.
 
 Every push to the `main` branch now updates the site.
 
@@ -114,9 +113,13 @@ vercel integration add neon --plan free_v3 -m region=sin1 -m auth=false -e produ
 vercel deploy --prod
 ```
 
-Create your account straight away. Without a `SIGNUP_CODE`, the first person to open the address can take the only account.
-
 To publish a new version, run the last command again. Pushing to GitHub does not update a site published this way. `.vercelignore` keeps your local records out of the upload, so leave that file in place.
+
+### Who can sign up
+
+Anyone who has the address can create an account. Everyone sees only their own records, but all accounts share the same database space.
+
+To decide who gets in, make up a long code and add it to Vercel as `SIGNUP_CODE`, then redeploy. New accounts then need the code, and accounts that exist keep working. If you share the code with nobody, sign-up is closed.
 
 ### Good to know
 
@@ -141,7 +144,7 @@ The patterns on the coach page are calculated without AI and always work. Writte
 
 Before you turn it on:
 
-- Usage is billed to your Claude Console account. The app allows 15 uses in 24 hours.
+- Usage is billed to your Claude Console account. The app allows 15 uses in 24 hours, for all accounts together.
 - When you press a coach button, the records of that period are sent to Anthropic: tasks, notes, reviews, sleep, distractions, your active goals, and the description and first 400 characters of evidence. Photos, files and goal boards are never sent.
 - The standard model, Claude Opus 5.6, needs 30-day data retention at Anthropic. If it declines a request, another Claude model answers instead.
 
@@ -186,7 +189,7 @@ Without it, the app keeps passwords itself, and a forgotten one can only be repl
 How it fits together:
 
 - An account from before keeps working. The next time you sign in, its password moves to Neon Auth and is deleted from the app's database. Your records stay where they are.
-- A Neon Auth account alone opens nothing. Who gets into the app is still decided by the app: the first account, and after that whoever has the `SIGNUP_CODE`.
+- A Neon Auth account alone opens nothing. The app keeps its own list of accounts, and a `SIGNUP_CODE` still decides who can join it.
 - The app keeps you signed in for 30 days by itself. If Neon Auth is down, you stay signed in, and only signing in has to wait.
 - Codes work for 5 minutes. They come from `auth@mail.myneon.app`, so look in the spam folder too. For many users, set up your own sender in Neon.
 - Confirm your email once in Settings. Then you know that the codes really reach you.
@@ -216,7 +219,7 @@ On your computer, put these in `.env.local`. Copy `.env.example` to start. Git i
 | Name | When you need it | What it does |
 | --- | --- | --- |
 | `DATABASE_URL` | Online | Postgres connection string. Without it, records are kept in `.data`. |
-| `SIGNUP_CODE` | Online | Every new account needs this code. Without it, the first account is free to create and nobody can sign up after it. |
+| `SIGNUP_CODE` | To limit who can join | Every new account needs this code. Without it, anyone who has the address can create one. |
 | `NEON_AUTH_BASE_URL` | Reset by email | The Auth URL of your Neon project. Without it, the app keeps the passwords itself. |
 | `ANTHROPIC_API_KEY` | AI coach | Claude API key. |
 | `ANTHROPIC_PROFILE` | AI coach on your computer | Uses the `ant auth login` sign-in instead of a key. |

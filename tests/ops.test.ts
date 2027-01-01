@@ -14,9 +14,14 @@ let a: string, b: string, c: string;
 const join = async (name: string, code = '', ip = '0') => (await A.userForToken(await A.signUp({ email: `${name}@test.dev`, password: 'correct horse', name, code, ip })))!.id;
 before(async () => {
   delete process.env.SIGNUP_CODE;
-  a = await join('A'); await assert.rejects(join('b', 'letmein'), /does not take new accounts/);
+  a = await join('A'); b = await join('b'); await assert.rejects(join('B'), /already exists/); // anyone can create an account of their own, once per email
   process.env.SIGNUP_CODE = 'letmein';
-  b = await join('b', 'letmein'); c = await join('c', 'letmein');
+  await assert.rejects(join('c'), /sign-up code/); c = await join('c', 'letmein');
+});
+test('without a sign-up code, one address cannot create accounts without end', async () => {
+  delete process.env.SIGNUP_CODE;
+  try { for (let i = 0; i < 8; i++) await join(`many${i}`, '', '8'); await assert.rejects(join('many8', '', '8'), /Too many/); await join('neighbour', '', '7'); }
+  finally { process.env.SIGNUP_CODE = 'letmein'; }
 });
 test('a sign-up code cannot be guessed', async () => {
   for (let i = 0; i < 8; i++) await assert.rejects(join('d', 'guess', '9'), /not right/);

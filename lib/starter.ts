@@ -1,4 +1,4 @@
-// Your 2027 objectives, offered once on an empty Goals page.
+// Kamran's 2027 objectives, offered once on an empty Goals page.
 import { tx } from './db.ts';
 import { saveGoal } from './ops.ts';
 import { UserError } from './errors.ts';
@@ -10,6 +10,8 @@ const STARTER = [
   [{ category: 'health', title: 'Train consistently and sleep enough', done_definition: 'Workouts and sleep are recorded in most weeks of the year.' }, { title: 'Make the weekly workout routine stick', done_definition: 'At least three workouts are logged in 10 of the 13 weeks.' }],
   [{ category: 'discipline', title: 'Execute without depending on motivation', done_definition: 'Most days have a locked plan and a night review.' }, { title: 'Plan every morning and review every night', done_definition: 'At least 70 days this quarter were planned and reviewed by you.' }],
 ] as const;
+/** They are one person's objectives, so other people with an account here are not offered them. */
+export const starterIsFor = (name: string) => /kamran/i.test(name);
 export const loadStarter = (uid: string) => tx(async t => {
   await t('select id from users where id = $1 for update', [uid]);
   if ((await t('select 1 from goals where user_id = $1 limit 1', [uid])).length) throw new UserError('You already have goals.');

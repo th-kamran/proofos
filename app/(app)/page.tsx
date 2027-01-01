@@ -11,6 +11,7 @@ import { dayEntries, dayProofs, findEvidence, getDay, getGoals, getReport, yearD
 import { between, dayNumber, mins, nice, shift, today } from '@/lib/dates.ts';
 import { CATEGORIES, hasProof, type Category } from '@/lib/score.ts';
 import { LEVEL_NAME, OUTCOME } from '@/lib/labels.ts';
+import { starterIsFor } from '@/lib/starter.ts';
 import { fit } from '@/lib/words.ts';
 import { goalOptions, taskView, type Proof } from '@/lib/view.ts';
 
@@ -22,7 +23,7 @@ export default async function Overview() {
   const big = 'btn btn-now !min-h-13 !px-7 !text-lg max-sm:w-full', date = `${nice(now, { weekday: 'long', day: 'numeric', month: 'long' })}, day ${dayNumber(now)} of ${year}.`;
 
   const opening = closed ? <div className="grid justify-items-start gap-5"><h1 className={fit('Victory')}>{OUTCOME[day.outcome as keyof typeof OUTCOME]}</h1><p className="max-w-[52ch] text-lg text-soft">Today closed with <strong className="font-semibold text-chalk">{day.score.total} of 100</strong>. {day.score.reasons[0]}</p><div className="flex flex-wrap gap-2.5 max-sm:w-full"><Link href="/missions?date=next" className={big}>Plan tomorrow</Link><Link href="/missions" className="btn !min-h-13">See the report</Link></div></div>
-    : fresh ? <First goals={goals.length > 0} tasks={plan.length} big={big} />
+    : fresh ? <First goals={goals.length > 0} starter={starterIsFor(u.name)} tasks={plan.length} big={big} />
     : <div className="grid justify-items-start gap-5"><h1 className={`max-w-[17ch] ${fit('What must be proved today?')}`}>What must be proved today?</h1><p className="max-w-[48ch] text-lg text-soft">{plan.length ? `Your draft has ${plan.length} ${plan.length === 1 ? 'task' : 'tasks'} and ${mins(total)} of work. It becomes a commitment when you lock it.` : 'Choose one main mission and up to three outcomes. It takes about five minutes.'}</p><Link href="/missions" className={big}>{plan.length ? 'Finish the plan' : 'Plan today'}</Link></div>;
 
   return <TaskHost date={now} tasks={tasks.map(t => taskView(t, goals))} proofs={proofs as Proof[]} goals={goalOptions(goals)} open={locked && !closed} live={locked && !closed} draft={!locked} closed={closed}>
@@ -53,9 +54,9 @@ export default async function Overview() {
   </TaskHost>;
 }
 /** The first visit: three steps, and each one fills its block when it is done. */
-function First({ goals, tasks, big }: { goals: boolean; tasks: number; big: string }) {
-  const steps = [['Write down where the year should lead', goals, 'Your 2027 objectives are ready to add, and you can change every word.'], ['Plan today and lock it', false, 'One main mission, and a clear line for what finished means.'], ['Prove the first thing you finish', false, 'A photo of the page is enough.']] as const, at = steps.findIndex(s => !s[1]);
+function First({ goals, starter, tasks, big }: { goals: boolean; starter: boolean; tasks: number; big: string }) {
+  const steps = [['Write down where the year should lead', goals, starter ? 'Your 2027 objectives are ready to add, and you can change every word.' : 'One goal for the year, and how you will know that you reached it.'], ['Plan today and lock it', false, 'One main mission, and a clear line for what finished means.'], ['Prove the first thing you finish', false, 'A photo of the page is enough.']] as const, at = steps.findIndex(s => !s[1]);
   return <div className="grid gap-8"><h1 className={`max-w-[16ch] ${fit('A plan is not progress')}`}>A plan is not progress. Proof is.</h1>
     <ol className="grid max-w-[620px] gap-5">{steps.map(([t, done, hint], i) => <li key={t} className="grid grid-cols-[26px_minmax(0,1fr)] gap-x-4"><Block state={done ? 'verified' : i === at ? 'running' : 'planned'} size={28} /><div className={i === at ? '' : 'text-soft'}><p className="text-lg font-semibold">{t}</p>{i === at && <p className="text-soft">{hint}</p>}</div></li>)}</ol>
-    <div className="flex flex-wrap gap-2.5">{goals ? <Link href="/missions" className={big}>{tasks ? 'Finish the plan' : 'Plan today'}</Link> : <><Do op="starterGoals" className={big} busy="Adding">Add my 2027 objectives</Do><Link href="/goals" className="btn !min-h-13">Write my own</Link></>}</div></div>;
+    <div className="flex flex-wrap gap-2.5">{goals ? <Link href="/missions" className={big}>{tasks ? 'Finish the plan' : 'Plan today'}</Link> : starter ? <><Do op="starterGoals" className={big} busy="Adding">Add my 2027 objectives</Do><Link href="/goals" className="btn !min-h-13">Write my own</Link></> : <Link href="/goals" className={big}>Write your first goal</Link>}</div></div>;
 }

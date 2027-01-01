@@ -11,6 +11,10 @@ const checks: Record<string, () => Promise<unknown>> = {
     const files = [...new Set([...html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)].map(m => m[1]))]; must(files.length > 3, 'no scripts or styles were found');
     await Promise.all(files.map(f => status(f.replaceAll('&amp;', '&'), 200)));
   },
+  'new people find a form to create an account': async () => {
+    must((await (await status('/login', 200)).text()).includes('href="/signup"'), 'the sign-in page does not lead to it'); const html = await (await status('/signup', 200)).text();
+    for (const f of ['name', 'email', 'password']) must(html.includes(`name="${f}"`), `it does not ask for the ${f}`); console.log(html.includes('name="code"') ? '  a sign-up code is needed' : '  anyone with the address can sign up');
+  },
   'pages are closed to visitors': () => Promise.all(['/', '/missions', '/missions/review', '/evidence', '/goals', `/goals/${someone}/plan`, '/analytics', '/coach', '/settings'].map(async p => { const r = await status(p, 307); must(r.headers.get('location')?.endsWith('/login'), `${p} sends visitors to ${r.headers.get('location')}`); })),
   'records, files and boards are closed to visitors': () => Promise.all([status('/api/export', 404), status('/api/find?q=test', 404), status(`/api/files/${someone}`, 404), status('/api/plans/library', 401), status(`/api/plans/${someone}`, 401), status('/api/export', 404, { headers: { cookie: 'proofos_session=made-up' } })]),
   'security headers are set': async () => {

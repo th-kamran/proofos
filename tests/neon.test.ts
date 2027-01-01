@@ -21,7 +21,7 @@ test('an account from before Neon Auth moves over when its owner signs in, and k
 });
 test('a forgotten password is replaced with a code from an email, and everyone else is signed out', async () => {
   const elsewhere = await A.signIn({ email: 'me@test.dev', password: old, ...here });
-  await A.sendResetCode({ email: 'nobody@test.dev', ...here }); assert.equal(cloud.codes.size, 0); // says nothing, sends nothing
+  await assert.rejects(A.sendResetCode({ email: 'nobody@test.dev', ...here }), /no account with this email/); assert.equal(cloud.codes.size, 0); // says so, instead of letting them wait for an email
   await A.sendResetCode({ email: 'me@test.dev', ...here });
   const code = cloud.codes.get('forget-password:me@test.dev')!; assert.match(code, /^\d{6}$/);
   const reset = (code: string, password = fresh) => A.resetPassword({ email: 'me@test.dev', code, password, ...here });
@@ -56,7 +56,9 @@ test('new accounts follow the app\'s own rules', async () => {
   const join = (email: string, code: string, password = old) => A.signUp({ email, password, name: 'New', code, ...here }), n = cloud.db.user.length;
   await assert.rejects(join('new@test.dev', 'wrong'), /sign-up code/); await assert.rejects(join('me@test.dev', 'join'), /already exists/); assert.equal(cloud.db.user.length, n);
   assert.equal(await who(await join('new@test.dev', 'join')), 'new@test.dev'); assert.equal((await user('new@test.dev')).password_hash, null);
-  delete process.env.SIGNUP_CODE; await assert.rejects(join('late@test.dev', ''), /private system/); assert.equal(cloud.db.user.length, n + 1);
+  delete process.env.SIGNUP_CODE; // without one, anyone can join
+  assert.equal(await who(await join('late@test.dev', '')), 'late@test.dev'); await assert.rejects(join('LATE@test.dev', '', 'a different password'), /already exists/); assert.equal(cloud.db.user.length, n + 2);
+  await A.signIn({ email: 'late@test.dev', password: old, ...here }); await assert.rejects(A.signIn({ email: 'late@test.dev', password: 'a different password', ...here }), /do not match/); // the second attempt changed nothing
 });
 test('a confirmed email is remembered', async () => {
   const t = await A.signIn({ email: 'new@test.dev', password: old, ...here }), u = (await A.userForToken(t))!; assert.deepEqual([u.in_neon, u.email_confirmed], [true, false]);
