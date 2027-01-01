@@ -8,17 +8,19 @@ for (const [board, part] of [['green', 0], ['green', 1], ['black', 2], ['white',
   test.skip(isMobile && board !== 'green', 'the colours are the same on a phone'); test.slow();
   await join(page, board); await context.addCookies([{ name: 'proofos_board', value: board, url: 'http://localhost:4398' }]);
   await page.goto('/goals'); await page.getByRole('button', { name: 'Add my 2027 objectives' }).click(); await expect(page.getByRole('button', { name: /^Reach the top 10/ })).toBeVisible();
-  // Long words, Nepali and very long text, because real records are not tidy
-  await planToday(page, [['Anticonstitutionnellementsupercalifragilisticexpialidocious', 'गणितका बीसवटा प्रश्नहरू हल गर्ने र सबै गल्तीहरू एउटा पानामा लेख्ने'], ['अर्थशास्त्रको पाठ तीन पढ्ने र नोट बनाउने', `A very long definition ${'that goes on and on '.repeat(12)}`]]);
-  await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.goto('/evidence'); await page.getByRole('button', { name: 'Add evidence' }).click(); await sheet(page).getByLabel('Choose a photo').setInputFiles(photo(Date.now())); await sheet(page).getByLabel('What does it show?').fill('A page of solved problems'); await sheet(page).getByRole('button', { name: 'Save the proof' }).click(); await expect(page.getByText(/Proof saved/)).toBeVisible();
   const check = async (where: string) => {
     const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(wide, `${where} is wider than the screen`).toBeLessThanOrEqual(0);
     const axe = new AxeBuilder({ page }), { violations } = await (part < 2 ? axe.withTags(RULES) : axe.withRules(['color-contrast'])).analyze(); expect(violations.map(v => `${where}: ${v.id}: ${v.nodes.slice(0, 3).map(n => n.target.join(' ')).join(' | ')}`)).toEqual([]);
   };
+  if (part === 0) { await page.goto('/'); await expect(page.locator('h1')).toBeVisible(); await check('the dashboard before the first plan'); }
+  // Long words, Nepali and very long text, because real records are not tidy
+  await planToday(page, [['Anticonstitutionnellementsupercalifragilisticexpialidocious', 'गणितका बीसवटा प्रश्नहरू हल गर्ने र सबै गल्तीहरू एउटा पानामा लेख्ने'], ['अर्थशास्त्रको पाठ तीन पढ्ने र नोट बनाउने', `A very long definition ${'that goes on and on '.repeat(12)}`]]);
+  await page.getByRole('button', { name: 'Start', exact: true }).click(); await page.goto('/evidence'); await page.getByRole('button', { name: 'Add evidence' }).click(); await sheet(page).getByLabel('Choose a photo').setInputFiles(photo(Date.now())); await sheet(page).getByLabel('What does it show?').fill('A page of solved problems'); await sheet(page).getByRole('button', { name: 'Save the proof' }).click(); await expect(page.getByText(/Proof saved/)).toBeVisible();
   for (const path of part < 2 ? PAGES[part] : PAGES.flat()) { await page.goto(path); await expect(page.locator('h1')).toBeVisible(); await page.waitForTimeout(150); await check(path); }
   if (part === 1) return;
   await page.goto('/missions'); await page.getByRole('button', { name: /^Anticonstitutionnellement/ }).first().click(); await expect(sheet(page)).toBeVisible(); await page.waitForTimeout(600); await check('the task panel');
   await sheet(page).getByRole('button', { name: 'Add more proof' }).click(); await page.waitForTimeout(100); await check('the proof panel');
+  await page.goto('/'); await page.getByRole('button', { name: 'Share', exact: true }).click(); await page.waitForTimeout(900); await check('the share panel');
 });
 test('signing in and signing up are readable', async ({ page }) => {
   const check = async (where: string) => { const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth); expect(wide, `${where} is wider than the screen`).toBeLessThanOrEqual(0); const { violations } = await new AxeBuilder({ page }).withTags(RULES).analyze(); expect(violations.map(v => `${where}: ${v.id}`)).toEqual([]); };

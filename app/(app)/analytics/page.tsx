@@ -5,8 +5,9 @@ import { Icon } from '@/components/icons.tsx';
 import { Areas, Findings, Slips } from '@/components/insight.tsx';
 import { Metric } from '@/components/metric.tsx';
 import { Result, ScoreTable } from '@/components/report.tsx';
-import { Planner } from '@/components/time.tsx';
 import { Block, DayBar, DayLine, Empty, Facts, Legend, Section } from '@/components/ui.tsx';
+import { YearMap } from '@/components/year.tsx';
+import { consistency } from '@/lib/consistency.ts';
 import { requireUser } from '@/lib/session.ts';
 import { getGoals, getReport, type Report } from '@/lib/queries.ts';
 import { findPatterns } from '@/lib/insights.ts';
@@ -68,7 +69,7 @@ function Period({ v, r, prev, now, first }: { v: View; r: Report; prev: Report; 
       <p className="max-w-[62ch] text-lg text-soft">{closed ? <>That is {rate}%{before != null && (rate === before ? `, the same as the ${name} before` : `, ${rate! > before ? 'up' : 'down'} from ${before}% the ${name} before`)}. </> : 'Commitments count as kept or missed once their day is closed. '}You planned {r.lockedDays} of {span} {span === 1 ? 'day' : 'days'}{closed > 0 && `: ${[[o.victory, 'victory', 'victories'], [o.partial, 'partial', 'partial'], [o.missed, 'missed', 'missed']].filter(x => x[0]).map(([n, a, b]) => `${n} ${n === 1 ? a : b}`).join(', ')}`}. {r.sleep ? `You slept ${r.sleep.avg.toFixed(1)} h on average over ${r.sleep.nights} recorded ${r.sleep.nights === 1 ? 'night' : 'nights'}.` : 'No sleep was recorded.'}</p></div>
     <div className="grid gap-x-16 gap-y-12 lg:grid-cols-2"><Section title={v === 'year' ? 'Commitments by month' : 'Every commitment'}><div className="mb-5"><Legend missed={v !== 'year'} /></div><Stacks data={columns} single={v !== 'year'} /></Section>
       <Section title={v === 'year' ? 'Average score by month' : 'Score by day'}>{scores.some(s => s.score != null) ? <><Note>{v === 'year' ? 'The average of the closed days in each month.' : 'Days without a closed plan are left blank.'} The dashed line is 70, the least a victory needs.</Note><ScorePlot data={scores} name={v === 'year' ? 'Average score' : 'Score'} /></> : <Empty>Scores appear once a day is reviewed and closed.</Empty>}</Section></div>
-    {v === 'year' && <Section title={`Every day of ${r.from.slice(0, 4)}`}><Planner year={r.from.slice(0, 4)} days={r.days} now={now} /></Section>}
+    {v === 'year' && <Section title={`Every day of ${r.from.slice(0, 4)}`}><YearMap c={consistency(r.days.map(d => ({ ...d, total: d.score?.total ?? null })), r.from.slice(0, 4), now, first)} table /></Section>}
     <Section title="By area"><Areas r={r} /></Section>
     <div className="grid gap-x-16 gap-y-12 lg:grid-cols-2">
       <Section title="Missed commitments">{worst.length ? <><ul className="rows">{worst.slice(0, 8).map(t => <li key={t.id} className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-4 py-3"><Block state="missed" className="mt-[3px]" /><div><p className="font-medium">{t.title}</p><Facts items={[PRIORITY[t.priority], nice(t.date), t.carried > 0 && `Moved ${t.carried} ${t.carried === 1 ? 'time' : 'times'}`]} /></div></li>)}</ul>{worst.length > 8 && <p className="mt-2 text-sm text-soft">The 8 most important of {worst.length}.</p>}</> : <Empty>{closed ? 'None. Every commitment on a closed day was completed.' : 'No day is closed yet.'}</Empty>}</Section>

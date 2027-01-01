@@ -7,7 +7,7 @@ const status = async (path: string, want: number, init?: RequestInit) => { const
 
 const checks: Record<string, () => Promise<unknown>> = {
   'the sign-in page opens, with its styles and scripts': async () => {
-    const html = await (await status('/login', 200)).text(); must(html.includes('Proof is.'), 'the sign-in page has other content than expected');
+    const html = await (await status('/login', 200)).text(); must(html.includes('attach the proof'), 'the sign-in page has other content than expected');
     const files = [...new Set([...html.matchAll(/(?:src|href)="(\/_next\/static\/[^"]+)"/g)].map(m => m[1]))]; must(files.length > 3, 'no scripts or styles were found');
     await Promise.all(files.map(f => status(f.replaceAll('&amp;', '&'), 200)));
   },

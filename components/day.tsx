@@ -11,7 +11,6 @@ import { Block, blockOf, DayBar, DayLine, Facts } from './ui.tsx';
 import { CATEGORIES, hasProof } from '@/lib/score.ts';
 import { KINDS, PRIORITY, STATUS, stateText } from '@/lib/labels.ts';
 import { mins } from '@/lib/dates.ts';
-import { fit } from '@/lib/words.ts';
 import type { GoalOption, Proof, TaskView } from '@/lib/view.ts';
 
 type View = 'task' | 'prove' | 'notes' | 'edit' | 'focus';
@@ -153,17 +152,19 @@ export function DayList({ late }: { late?: boolean }) {
 export const DraftList = () => { const h = useHost(); return <ul className="rows">{h.tasks.map(t => <Row key={t.id} t={t} line={<><Facts items={[t.is_main && <strong key="m" className="font-semibold text-chalk">Main mission</strong>, t.scheduled_time ?? t.cue, CATEGORIES[t.category], PRIORITY[t.priority], mins(t.est_minutes)]} /><span className="text-sm text-soft">Done when: {t.done_definition}</span></>} />)}</ul>; };
 export const HostBar = ({ labels, height }: { labels?: boolean; height?: number }) => { const h = useHost(), plan = h.tasks.filter(t => !t.late); return <div className="grid gap-4"><DayBar tasks={plan} closed={h.closed} labels={labels} height={height} open={h.show} />{!h.draft && <DayLine tasks={plan} />}</div>; };
 
-/* The first thing on the Overview: what to do now */
+/* The first thing on the dashboard: what to do now */
 export function Now() {
-  const h = useHost(), plan = h.tasks.filter(t => !t.late), t = currentOf(h.tasks), wait = plan.filter(bare);
-  if (!t) return <div className="grid justify-items-start gap-5"><h1 className={fit('Everything is done')}>Everything is done</h1><p className="max-w-[46ch] text-lg text-soft">{wait.length ? `${wait.length} ${wait.length === 1 ? 'task still needs' : 'tasks still need'} proof. Add it before you close the day, because nothing can change afterwards.` : 'Close the day while you still remember it.'}</p>
-    <div className="flex flex-wrap gap-2.5">{wait.length > 0 && <button type="button" className="btn btn-now !min-h-13 !px-7 !text-lg" onClick={() => h.show(wait[0].id, 'prove')}>Prove the next one</button>}<Link href="/missions/review" className={wait.length ? 'btn !min-h-13' : 'btn btn-now !min-h-13 !px-7 !text-lg'}>Review the day</Link></div></div>;
-  return <div className="grid gap-x-14 gap-y-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-end">
-    <div className="grid gap-5"><h1 className={`max-w-[17ch] ${fit(t.title)}`}><button type="button" className="text-left" onClick={() => h.show(t.id)}>{t.title}</button></h1>
-      <p className="max-w-[50ch] text-lg leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p></div>
-    <p className="max-lg:order-first lg:text-right">{t.running_since ? <><span role="timer" className="block text-4xl leading-none font-light [font-stretch:84%] lg:text-5xl"><Ticking t={t} /></span><span className="mt-2 block text-soft">of {mins(t.est_minutes)}</span></> : <span className="text-soft">{[t.scheduled_time ? `Planned for ${t.scheduled_time}` : t.cue, t.minutes >= 1 ? `${mins(t.minutes)} of ${mins(t.est_minutes)} done` : mins(t.est_minutes)].filter(Boolean).join(', ')}</span>}</p>
-    <div className="flex flex-wrap items-center gap-2.5 lg:col-span-2"><Actions t={t} big /></div>
-  </div>;
+  const h = useHost(), plan = h.tasks.filter(t => !t.late), t = currentOf(h.tasks), wait = plan.filter(bare), big = 'btn btn-now max-sm:w-full !min-h-13 !px-7 !text-lg';
+  if (!t) return <section className="grid justify-items-start gap-5"><div className="grid gap-2"><h2 className="!text-3xl lg:!text-4xl">All tasks are done</h2><p className="text-lg text-soft">{wait.length ? `${wait.length} still ${wait.length === 1 ? 'needs' : 'need'} proof. Nothing can change after you close the day.` : 'Close the day to get its score.'}</p></div>
+    <div className="flex flex-wrap gap-2.5 max-sm:w-full">{wait.length > 0 && <button type="button" className={big} onClick={() => h.show(wait[0].id, 'prove')}>Prove the next one</button>}<Link href="/missions/review" className={wait.length ? 'btn !min-h-13 max-sm:w-full' : big}>Review the day</Link></div></section>;
+  const long = t.title.length > 42;
+  return <section className="grid gap-5">
+    <div className="grid gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
+      <div className="grid gap-2.5"><h2 className={long ? '!text-2xl lg:!text-3xl' : '!text-3xl lg:!text-4xl'}><button type="button" className="text-left" onClick={() => h.show(t.id)}>{t.title}</button></h2><p className="leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p></div>
+      <p className="sm:text-right">{t.running_since ? <><span role="timer" className="text-3xl leading-none font-medium [font-stretch:84%] sm:block"><Ticking t={t} /></span><span className="text-soft max-sm:ml-2">of {mins(t.est_minutes)}</span></> : <span className="text-soft">{[t.scheduled_time ? `Planned for ${t.scheduled_time}` : t.cue, t.minutes >= 1 ? `${mins(t.minutes)} of ${mins(t.est_minutes)} done` : mins(t.est_minutes)].filter(Boolean).join(', ')}</span>}</p>
+    </div>
+    <div className="flex flex-wrap items-center gap-2.5"><Actions t={t} big /></div>
+  </section>;
 }
 export function Waiting() {
   const wait = useHost().tasks.filter(bare);

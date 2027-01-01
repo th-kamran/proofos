@@ -149,12 +149,21 @@ main:has([data-composing]) .lock .btn-now { border-color: var(--faint); backgrou
   main:has([data-composing]) .lock { display: none; }
   body:has(main :is(textarea, input:not([type=checkbox], [type=radio], [type=range], [type=date], [type=time])):focus) :is(.tabbar, .lock) { display: none; }
 }
-/* The sign-in page has a dark half that reaches the edge of the window. It also draws the three states once, in order. */
-:root:has([data-door]) { scrollbar-gutter: auto; }
+/* The dashboard. On a phone: today, the year, the week, the goals. On a wide screen the week stands next to today, and next to the goals as long as there is no plan. */
+@layer components { .dash { display: grid; gap: 3rem 4rem; grid-template-columns: minmax(0, 1fr); } @media (width >= 64rem) { .dash { row-gap: 3.5rem; grid-template-columns: minmax(0, 7fr) minmax(0, 5fr); grid-template-areas: var(--areas); } } }
+/* Every day of a year. On a phone a line is three weeks, with a little air between them. From a small tablet up, a column is one week. */
 @layer components {
-  .draw li:nth-child(2) .blk::before { transition-delay: .25s; } .draw li:nth-child(3) .blk::before { transition-delay: .7s; } .draw li:nth-child(3) .blk::after { transition-delay: 1.05s; } .draw li:nth-child(3) .blk { transition-delay: 0s, 1.6s; }
-  @starting-style { .draw .blk[data-s=verified] { background-color: transparent; } .draw .blk::before, .draw .blk::after { clip-path: polygon(-24px 0, -24px 0, -44px 100%, -44px 100%); } }
+  .year { display: grid; gap: 3px; grid-template-columns: 2rem repeat(7, minmax(0, 1fr)) 2px repeat(7, minmax(0, 1fr)) 2px repeat(7, minmax(0, 1fr)); }
+  .year > * { grid-area: var(--r) / var(--c); min-width: 0; }
+  .year-name { align-self: center; color: var(--soft); font-size: 13px; line-height: 1; white-space: nowrap; }
+  .year i { display: grid; aspect-ratio: 1; border-radius: 2px; } .year-ahead { background: var(--raise); }
+  .year-none::before { content: ""; place-self: center; width: 4px; height: 4px; border-radius: 50%; background: var(--faint); }
+  .year > [data-now] { position: relative; } .year > [data-now]::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--chalk); border-radius: 4px; pointer-events: none; }
+  @media (width >= 40rem) { .year:not(.year-tall) { grid-template-columns: 2.4rem repeat(var(--weeks), minmax(0, 1fr)); } .year:not(.year-tall) > * { grid-area: var(--d) / var(--w); } .year:not(.year-tall) > .year-name:not(.max-sm\:hidden) { padding-bottom: 4px; } }
+  .year-tall { gap: 5px; }
 }
+/* The sign-in page has a dark half that reaches the edge of the window. */
+:root:has([data-door]) { scrollbar-gutter: auto; }
 [data-sonner-toaster][data-sonner-toaster] { font-family: var(--font-sans); pointer-events: none; } /* a message never blocks what is under it, unless it has a button */
 [data-sonner-toast]:has([data-button]) { pointer-events: auto; }
 @layer components { .wait { background: var(--raise); animation: wait 1.5s ease-in-out infinite alternate; animation-delay: .15s; } }

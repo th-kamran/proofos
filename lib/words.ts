@@ -12,5 +12,3 @@ export function readTitle(raw: string): ReadTitle {
   out.title = out.found.length ? out.title.replace(/\s+/g, ' ').trim() : raw;
   return out.title.length >= 4 ? out : { title: raw, found: [] };
 }
-/** Large type only while it fits: long titles and long words step down. */
-export const fit = (s: string) => { const w = Math.max(...s.split(/\s+/).map(x => x.length)), n = s.length; return n <= 34 && w <= 12 ? 'text-5xl md:text-6xl' : n <= 60 && w <= 15 ? 'text-4xl md:text-5xl' : n <= 100 && w <= 20 ? 'text-3xl md:text-4xl' : 'text-2xl md:text-3xl'; };

@@ -6,6 +6,7 @@ A checkbox is a claim. Only submitted evidence counts as proof.
 
 - [How a day works](#how-a-day-works)
 - [The daily score](#the-daily-score)
+- [Share your consistency](#share-your-consistency)
 - [Run it on your computer](#run-it-on-your-computer)
 - [Put it online](#put-it-online)
 - [Install it on an Android phone](#install-it-on-an-android-phone)
@@ -19,7 +20,7 @@ A checkbox is a claim. Only submitted evidence counts as proof.
 ## How a day works
 
 1. **Morning.** In Daily Missions, write what must be true tonight, add tasks and pick the main mission. Every task needs an estimate and a definition of done. You can type the details into the title: `Solve 20 numericals 90m 19:30` fills in the time by itself. When the plan is right, lock it. You can still add tasks after that, but they are marked as unplanned and do not count towards the score.
-2. **During the day.** The Overview shows the one thing to do now. Start it, use Focus if you want nothing else on the screen, and press **Prove it** when it is finished. Proving a task also completes it.
+2. **During the day.** The Dashboard shows the one thing to do now, the last seven days in numbers, the year as one map, and your goals. Start it, use Focus if you want nothing else on the screen, and press **Prove it** when it is finished. Proving a task also completes it.
 3. **Night.** Four short steps: the record, what happened, tomorrow, close it. You have until the end of the next day. After that the day closes by itself, exactly as it stands.
 
 Everything in the app uses one mark, the way a proof in maths ends with a solid block:
@@ -60,6 +61,15 @@ A P0 task counts 6, a P1 task 3 and a P2 task 1, so one critical task outweighs 
 - **Victory:** the main mission and every P0 task have what they need, no P1 task is left undone, and the score is 70 or more.
 - **Partial victory:** priority work reached at least 30%.
 - **Missed:** anything less.
+
+## Share your consistency
+
+On the Dashboard, press **Share** next to the year map. Choose the year, the month or the day, a story or a post, and one of the three boards. You can add a line of your own, such as your name on Instagram.
+
+- On a phone, **Share** opens the phone's own menu, and Instagram is in it. On a computer, save the picture and upload it.
+- The picture is drawn on your device, in the size Instagram uses: 1080 by 1920 pixels for a story, 1080 by 1350 for a post.
+- It only shows what is on record. A day counts towards **days in a row** when you planned it and reviewed it yourself, whatever the result was. A day that closed by itself does not count.
+- The names of your tasks are left out unless you switch them on.
 
 ## Run it on your computer
 
@@ -243,8 +253,8 @@ npm run migrate
 | Folder | Contents |
 | --- | --- |
 | `app` | Pages, server actions (`actions.ts`) and the routes for files, boards and the download |
-| `components` | `ui.tsx` has the block and everything built from it, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `shell.tsx` the frame and the search menu |
-| `lib` | The rules. `ops.ts` makes every change to a record, `queries.ts` reads, `score.ts` scores a day, `insights.ts` finds patterns, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth |
+| `components` | `ui.tsx` has the block and everything built from it, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `year.tsx` the year map, `share.tsx` the pictures for sharing, `shell.tsx` the frame and the search menu |
+| `lib` | The rules. `ops.ts` makes every change to a record, `queries.ts` reads, `score.ts` scores a day, `insights.ts` finds patterns, `consistency.ts` counts days in a row, `picture.ts` draws the shared pictures, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth |
 | `migrations` | The database schema as numbered SQL files. To change it, add a new file and leave the old ones alone |
 | `scripts` | Migrations, password reset, the smoke check and the board's fonts |
 | `tests` | Scoring, daily work, accounts, Neon Auth and boards |

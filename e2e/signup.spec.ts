@@ -9,8 +9,8 @@ test('a first visit: no account yet, and the sign-in page leads to one', async (
   await expect(page.getByLabel('Email')).toHaveValue(email); // typed once is enough
   await signUp(page, email, 'Someone Else', 'too short'); await expect(page).toHaveURL('/signup'); await signUp(page, email, 'Someone Else'); await expect(page).toHaveURL('/');
   await page.goto('/signup'); await expect(page).toHaveURL('/'); // whoever is signed in has no use for it
-  await expect(page.getByRole('button', { name: 'Add my 2027 objectives' })).toHaveCount(0); await page.getByRole('link', { name: 'Write your first goal' }).click(); await expect(page).toHaveURL('/goals'); // another person's objectives are not offered
-  await page.getByRole('button', { name: 'Write your first goal' }).click(); await sheet(page).getByLabel('Goal').fill('Run a half marathon'); await sheet(page).getByLabel('Achieved when').fill('An official finisher list shows my name'); await sheet(page).getByRole('button', { name: 'Add the goal' }).click(); await expect(page.getByRole('button', { name: /^Run a half marathon/ })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Add my 2027 objectives' })).toHaveCount(0); // another person's objectives are not offered
+  await page.getByRole('button', { name: 'Write your first goal' }).click(); await sheet(page).getByLabel('Goal').fill('Run a half marathon'); await sheet(page).getByLabel('Achieved when').fill('An official finisher list shows my name'); await sheet(page).getByRole('button', { name: 'Add the goal' }).click(); await expect(page.getByRole('link', { name: /^Run a half marathon/ })).toBeVisible();
 });
 
 test('an email that already has an account leads back to signing in', async ({ page }) => {

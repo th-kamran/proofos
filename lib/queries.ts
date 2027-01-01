@@ -12,7 +12,8 @@ export const dayProofs = (uid: string, date: string) => q('select e.id, e.task_i
 /** When the timer ran for the tasks of one day. Minutes added by hand have no time of day, so they are not part of this. */
 export const dayEntries = (uid: string, date: string) => q(`select x.id, x.task_id, t.title, t.status, x.started_at, coalesce(x.ended_at, now()) as ended_at, x.ended_at is null as running from time_entries x join tasks t on t.user_id = x.user_id and t.id = x.task_id
   where x.user_id = $1 and t.date = $2 and x.manual_minutes is null and not x.auto_stopped order by x.started_at`, [uid, date]);
-export const yearDays = (uid: string, year: string) => q("select date, committed_at, outcome, score, auto_closed from days where user_id = $1 and date between $2 and $3 order by date", [uid, `${year}-01-01`, `${year}-12-31`]);
+/** Every day on record, oldest first, with only what the year map and the streak need. */
+export const allDays = (uid: string) => q("select date, committed_at, outcome, auto_closed, (score->>'total')::int as total from days where user_id = $1 order by date", [uid]);
 /** One week of days for moving around: which were planned, locked and closed. */
 export const weekDays = (uid: string, from: string, to: string) => q('select d.date, d.committed_at, d.closed_at, d.outcome, (select count(*)::int from tasks t where t.user_id = d.user_id and t.date = d.date and t.drop_reason is null) as tasks from days d where d.user_id = $1 and d.date between $2 and $3', [uid, from, to]);
 /** The few things every page needs: today's tasks, open goals to link to, and distractions that were named before. */

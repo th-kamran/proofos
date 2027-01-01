@@ -1,62 +1,67 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 import { HostBar, Next, Now, TaskHost, Waiting } from '@/components/day.tsx';
-import { DistractionDialog } from '@/components/distraction.tsx';
 import { Do } from '@/components/form.tsx';
-import { ProveButton } from '@/components/prove.tsx';
-import { DayClock, Planner } from '@/components/time.tsx';
-import { Bar3, Block, DayBar, Empty, Facts, Legend, Section } from '@/components/ui.tsx';
+import { GoalDialog } from '@/components/goals.tsx';
+import { SevenDays } from '@/components/seven.tsx';
+import { Share } from '@/components/share.tsx';
+import { DayClock } from '@/components/time.tsx';
+import { Block, DayBar, Section } from '@/components/ui.tsx';
 import { Gallery, type Item } from '@/components/vault.tsx';
+import { YearMap } from '@/components/year.tsx';
+import { boardNow } from '@/lib/board.ts';
+import { consistency } from '@/lib/consistency.ts';
+import { findPatterns } from '@/lib/insights.ts';
+import { capacityOf } from '@/lib/ops.ts';
+import { lastSeven } from '@/lib/seven.ts';
 import { requireUser } from '@/lib/session.ts';
-import { dayEntries, dayProofs, findEvidence, getDay, getGoals, getReport, yearDays } from '@/lib/queries.ts';
-import { between, dayNumber, mins, nice, shift, today } from '@/lib/dates.ts';
-import { CATEGORIES, hasProof, type Category } from '@/lib/score.ts';
-import { LEVEL_NAME, OUTCOME } from '@/lib/labels.ts';
+import { pictures } from '@/lib/share.ts';
 import { starterIsFor } from '@/lib/starter.ts';
-import { fit } from '@/lib/words.ts';
+import { allDays, dayEntries, dayProofs, findEvidence, getDay, getGoals, getReport } from '@/lib/queries.ts';
+import { clock, dayNumber, dayOf, dueText, mins, nice, shift, today } from '@/lib/dates.ts';
+import { hasProof } from '@/lib/score.ts';
+import { OUTCOME } from '@/lib/labels.ts';
 import { goalOptions, taskView, type Proof } from '@/lib/view.ts';
+import type { Row } from '@/lib/db.ts';
+export const metadata: Metadata = { title: 'Dashboard' };
 
-export default async function Overview() {
+const BIG = 'btn btn-now !min-h-13 !px-7 !text-lg max-sm:w-full', SIDE = 'btn !min-h-13 max-sm:w-full', LATE = 20;
+/** Today first, then the numbers, then the year. Everything here is counted from the records. */
+export default async function Dashboard() {
   const u = await requireUser(), now = today(), year = now.slice(0, 4);
-  const [{ day, tasks }, yesterday, r, evidence, goals, entries, proofs, days] = await Promise.all([getDay(u.id, now), getDay(u.id, shift(now, -1)), getReport(u.id, shift(now, -29), now), findEvidence(u.id, { limit: 6 }), getGoals(u.id), dayEntries(u.id, now), dayProofs(u.id, now), yearDays(u.id, year)]);
-  const closed = !!day.closed_at, locked = !!day.committed_at, plan = tasks.filter(t => !t.late), total = plan.reduce((a, t) => a + t.est_minutes, 0), fresh = !locked && !days.some(d => d.committed_at) && !r.lockedDays;
-  const next = goals.filter(g => g.status === 'active').sort((a, b) => a.due_date.localeCompare(b.due_date)).slice(0, 4), proved = new Set(tasks.filter(t => t.status === 'completed' && hasProof(t as any)).map(t => t.id));
-  const big = 'btn btn-now !min-h-13 !px-7 !text-lg max-sm:w-full', date = `${nice(now, { weekday: 'long', day: 'numeric', month: 'long' })}, day ${dayNumber(now)} of ${year}.`;
-
-  const opening = closed ? <div className="grid justify-items-start gap-5"><h1 className={fit('Victory')}>{OUTCOME[day.outcome as keyof typeof OUTCOME]}</h1><p className="max-w-[52ch] text-lg text-soft">Today closed with <strong className="font-semibold text-chalk">{day.score.total} of 100</strong>. {day.score.reasons[0]}</p><div className="flex flex-wrap gap-2.5 max-sm:w-full"><Link href="/missions?date=next" className={big}>Plan tomorrow</Link><Link href="/missions" className="btn !min-h-13">See the report</Link></div></div>
-    : fresh ? <First goals={goals.length > 0} starter={starterIsFor(u.name)} tasks={plan.length} big={big} />
-    : <div className="grid justify-items-start gap-5"><h1 className={`max-w-[17ch] ${fit('What must be proved today?')}`}>What must be proved today?</h1><p className="max-w-[48ch] text-lg text-soft">{plan.length ? `Your draft has ${plan.length} ${plan.length === 1 ? 'task' : 'tasks'} and ${mins(total)} of work. It becomes a commitment when you lock it.` : 'Choose one main mission and up to three outcomes. It takes about five minutes.'}</p><Link href="/missions" className={big}>{plan.length ? 'Finish the plan' : 'Plan today'}</Link></div>;
+  const [{ day, tasks }, yesterday, r, evidence, goals, entries, proofs, days, board] = await Promise.all([getDay(u.id, now), getDay(u.id, shift(now, -1)), getReport(u.id, shift(now, -29), now), findEvidence(u.id, { limit: 6 }), getGoals(u.id), dayEntries(u.id, now), dayProofs(u.id, now), allDays(u.id), boardNow()]);
+  const closed = !!day.closed_at, locked = !!day.committed_at, plan = tasks.filter(t => !t.late), total = plan.reduce((a, t) => a + t.est_minutes, 0), proved = new Set(tasks.filter(t => t.status === 'completed' && hasProof(t as any)).map(t => t.id)), evening = +clock(new Date()).slice(0, 2) >= LATE;
+  const c = consistency(days, year, now, dayOf(new Date(u.created_at))), shown = locked ? { day, tasks } : yesterday.day.committed_at ? yesterday : undefined, [problem] = findPatterns(r, capacityOf(u.settings)).filter(f => f.kind === 'problem');
+  const lead = closed ? <Lead title={`${OUTCOME[day.outcome as keyof typeof OUTCOME]}, ${day.score.total} of 100`} text={day.score.reasons[0]}><Link href="/missions?date=next" className={BIG}>Plan tomorrow</Link><Link href="/missions" className={SIDE}>See the report</Link></Lead>
+    : plan.length ? <Lead title={`Today’s draft: ${plan.length}\u00a0${plan.length === 1 ? 'task' : 'tasks'}, ${mins(total)}`}><Link href="/missions" className={BIG}>Finish the plan</Link></Lead>
+    : <Lead title="No plan for today">{evening ? <><Link href="/missions?date=next" className={BIG}>Plan tomorrow</Link><Link href="/missions" className={SIDE}>Plan today</Link></> : <Link href="/missions" className={BIG}>Plan today</Link>}</Lead>;
+  const more = [entries.length > 0 && <Section key="time" title="Where today went"><DayClock entries={entries} date={now} proved={proved} /></Section>, problem && <Section key="fix" title="Fix this first" aside={<Link href="/coach" className="link text-soft">All patterns</Link>}><h3 className="text-lg leading-snug">{problem.title}</h3><p className="mt-1 text-soft">{problem.fact}</p><p className="mt-1">{problem.advice}</p></Section>].filter(Boolean);
 
   return <TaskHost date={now} tasks={tasks.map(t => taskView(t, goals))} proofs={proofs as Proof[]} goals={goalOptions(goals)} open={locked && !closed} live={locked && !closed} draft={!locked} closed={closed}>
-    <div className="grid gap-14 lg:gap-20">
-      <div className="grid gap-9 lg:gap-12">
-        {locked && !closed ? <Now /> : opening}
-        {plan.length > 0 && <div className="grid gap-4">{locked ? <HostBar labels height={52} /> : <DayBar tasks={plan} labels height={52} />}<p className="-mt-3 text-soft">{date}</p></div>}
-        {yesterday.day.committed_at && !yesterday.day.closed_at && <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-raise px-5 py-4"><p><strong className="font-semibold">Yesterday is still open.</strong> <span className="text-soft">At midnight it closes as it stands.</span></p><Link className="btn btn-sm" href={`/missions/review?date=${shift(now, -1)}`}>Review yesterday</Link></div>}
+    <div className="grid gap-9 lg:gap-10">
+      <header className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1"><h1 className="!text-3xl">{nice(now, { weekday: 'long', day: 'numeric', month: 'long' })}</h1><p className="text-soft">Day {dayNumber(now)} of {c.days.length}</p></header>
+      {yesterday.day.committed_at && !yesterday.day.closed_at && <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 rounded-xl bg-raise px-5 py-4"><p><strong className="font-semibold">Yesterday is still open.</strong> <span className="text-soft">It closes by itself at midnight.</span></p><Link className="btn btn-sm" href={`/missions/review?date=${shift(now, -1)}`}>Review yesterday</Link></div>}
+      <div className="dash" style={{ '--areas': plan.length ? `"lead seven" "map map" "goals ${more.length ? 'more' : 'goals'}"` : `"lead seven" "goals seven" "map map"${more.length ? ' "more more"' : ''}` } as React.CSSProperties}>
+        <div className="grid content-start gap-9 lg:[grid-area:lead]">{locked && !closed ? <Now /> : lead}{plan.length > 0 && (locked ? <HostBar labels height={52} /> : <DayBar tasks={plan} labels height={52} />)}{locked && !closed && <><div className="lg:hidden"><Next /></div><Waiting /></>}</div>
+        <Section className="lg:[grid-area:map]" title="Consistency" aside={<Share pictures={pictures(c, shown)} board={board} />}>
+          <p className="mb-5 flex flex-wrap items-baseline gap-x-5 gap-y-1"><strong className="text-3xl font-semibold [font-stretch:80%]">{c.streak} {c.streak === 1 ? 'day' : 'days'} in a row</strong><span className="text-soft">{c.possible ? <>{c.kept} of {c.possible} {c.possible === 1 ? 'day' : 'days'} planned and reviewed.{c.longest > c.streak && ` Longest row: ${c.longest}.`}</> : 'A day counts when you plan it and review it.'}</span></p>
+          <YearMap c={c} />
+        </Section>
+        <Section className="lg:[grid-area:seven]" title="Last 7 days" aside={<Link href="/analytics" className="link text-soft">Analytics</Link>}><SevenDays w={lastSeven(r, now)} /></Section>
+        <Section className="lg:[grid-area:goals]" title="Goals" aside={goals.length > 0 && <Link href="/goals" className="link text-soft">All goals</Link>}>{goals.length ? <Goals goals={goals} now={now} /> : starterIsFor(u.name) ? <div className="flex flex-wrap gap-2.5 pt-2"><Do op="starterGoals" className="btn" busy="Adding">Add my 2027 objectives</Do><GoalDialog now={now} label="Write my own" className="btn btn-text" /></div> : <div className="pt-2"><GoalDialog now={now} label="Write your first goal" className="btn" /></div>}</Section>
+        {more.length > 0 && <div className={`grid content-start gap-x-16 gap-y-12 lg:[grid-area:more] ${!plan.length && more.length > 1 ? 'lg:grid-cols-2' : ''}`}>{more}</div>}
       </div>
-
-      {(locked || entries.length > 0) && <div className="grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <div className="grid content-start gap-12">{locked && !closed && <><Next /><Waiting /></>}{closed && <Section title="What today came to" aside={<Link href="/missions" className="link text-soft">Full report</Link>}><ul className="grid gap-1.5 text-soft">{(day.score.reasons as string[]).map(x => <li key={x}>{x}</li>)}</ul></Section>}</div>
-        <Section title="Where today went"><DayClock entries={entries} date={now} proved={proved} /></Section>
-      </div>}
-
-      <Section title="Latest proof" aside={<Link href="/evidence" className="link text-soft">Evidence Vault</Link>}>{evidence.rows.length ? <Gallery items={JSON.parse(JSON.stringify(evidence.rows)) as Item[]} className="grid-cols-3 lg:grid-cols-6" quiet /> : <Empty action={<ProveButton label="Add the first proof" />}>The vault is empty. Finish something, photograph the result and add it here. In December this is your record of the year.</Empty>}</Section>
-
-      <div className="grid gap-x-16 gap-y-12 lg:grid-cols-[minmax(0,7fr)_minmax(0,5fr)]">
-        <Section title="The last 30 days" aside={<Link href="/analytics?view=month" className="link text-soft">Analytics</Link>}>{r.committed.length ? <div className="grid gap-5"><ul className="grid gap-4">{r.cats.map(c => <li key={c.key} className="grid gap-x-5 gap-y-1.5 sm:grid-cols-[6.5rem_minmax(0,1fr)_10.5rem] sm:items-center"><span className="font-medium">{c.label}</span>{c.planned ? <><Bar3 proven={c.proven} claimed={c.done - c.proven} open={c.planned - c.done} label={`${c.proven} verified, ${c.done - c.proven} claimed, ${c.planned - c.done} not done`} /><span className="text-sm text-soft sm:text-right">{c.done} of {c.planned} done, {c.proven} verified</span></> : <span className="text-soft sm:col-span-2">Nothing planned</span>}</li>)}</ul><Legend /></div> : <Empty>This fills in once you have locked your first plan.</Empty>}</Section>
-        <div className="grid content-start gap-12">
-          <Section title="Where time leaked" aside={<DistractionDialog date={now} tasks={tasks.map(t => ({ id: t.id, title: t.title }))} known={r.topDistractions.map(d => d.what)} className="btn btn-sm" label="Log one" />}>{r.topDistractions.length ? <ul className="rows">{r.topDistractions.slice(0, 3).map(d => <li key={d.what} className="flex justify-between gap-4 py-2.5"><span className="truncate">{d.what}</span><span className="flex-none text-soft">{d.times === 1 ? 'Once' : `${d.times} times`}, {mins(d.minutes)}</span></li>)}</ul> : <Empty>Nothing logged in the last 30 days. When you catch yourself drifting, log it. The pattern matters more than any single slip.</Empty>}</Section>
-          <Section title="Coming up" aside={<Link href="/goals" className="link text-soft">Goals</Link>}>{next.length ? <ul className="rows">{next.map(g => { const left = between(now, g.due_date); return <li key={g.id}><Link href={`/goals?goal=${g.id}`} className="grid gap-0.5 py-2.5"><span className="font-medium">{g.title}</span><Facts items={[`${LEVEL_NAME[g.level as keyof typeof LEVEL_NAME]} goal`, CATEGORIES[g.category as Category], <span key="d" className={left < 0 ? 'text-bad' : ''}>{left < 0 ? `${-left} days overdue` : left === 0 ? 'Due today' : `${left} ${left === 1 ? 'day' : 'days'} left`}</span>]} /></Link></li>; })}</ul> : <Empty action={<Link href="/goals" className="btn btn-sm">Set your goals</Link>}>Daily work needs somewhere to lead.</Empty>}</Section>
-        </div>
-      </div>
-
-      <Section title={`${year} on one board`}><Planner year={year} days={days} now={now} /></Section>
+      {evidence.rows.length > 0 && <Section title="Latest proof" className="mt-4" aside={<Link href="/evidence" className="link text-soft">All {evidence.total}</Link>}><Gallery items={JSON.parse(JSON.stringify(evidence.rows)) as Item[]} className="grid-cols-3 lg:grid-cols-6" quiet /></Section>}
     </div>
   </TaskHost>;
 }
-/** The first visit: three steps, and each one fills its block when it is done. */
-function First({ goals, starter, tasks, big }: { goals: boolean; starter: boolean; tasks: number; big: string }) {
-  const steps = [['Write down where the year should lead', goals, starter ? 'Your 2027 objectives are ready to add, and you can change every word.' : 'One goal for the year, and how you will know that you reached it.'], ['Plan today and lock it', false, 'One main mission, and a clear line for what finished means.'], ['Prove the first thing you finish', false, 'A photo of the page is enough.']] as const, at = steps.findIndex(s => !s[1]);
-  return <div className="grid gap-8"><h1 className={`max-w-[16ch] ${fit('A plan is not progress')}`}>A plan is not progress. Proof is.</h1>
-    <ol className="grid max-w-[620px] gap-5">{steps.map(([t, done, hint], i) => <li key={t} className="grid grid-cols-[26px_minmax(0,1fr)] gap-x-4"><Block state={done ? 'verified' : i === at ? 'running' : 'planned'} size={28} /><div className={i === at ? '' : 'text-soft'}><p className="text-lg font-semibold">{t}</p>{i === at && <p className="text-soft">{hint}</p>}</div></li>)}</ol>
-    <div className="flex flex-wrap gap-2.5">{goals ? <Link href="/missions" className={big}>{tasks ? 'Finish the plan' : 'Plan today'}</Link> : starter ? <><Do op="starterGoals" className={big} busy="Adding">Add my 2027 objectives</Do><Link href="/goals" className="btn !min-h-13">Write my own</Link></> : <Link href="/goals" className={big}>Write your first goal</Link>}</div></div>;
+const Lead = ({ title, text, children }: { title: string; text?: string; children: React.ReactNode }) => <section className="grid justify-items-start gap-5"><div className="grid gap-2"><h2 className="!text-3xl lg:!text-4xl">{title}</h2>{text && <p className="max-w-[52ch] text-lg text-soft">{text}</p>}</div><div className="flex flex-wrap gap-2.5 max-sm:w-full">{children}</div></section>;
+/** Each goal of the year: its number if it has one, the work behind it, and the step that is due next. */
+function Goals({ goals, now }: { goals: Row[]; now: string }) {
+  const live = goals.filter(g => g.status === 'active'), by = new Map(goals.map(g => [g.id, g])), root = (g: Row) => { let x = g; for (let i = 0; x.parent_id && i < 4; i++) x = by.get(x.parent_id) ?? x; return x.id; };
+  const tops = live.filter(g => !live.some(x => x.id === g.parent_id)).slice(0, 6);
+  return <ul className="rows">{tops.map(g => { const next = live.filter(x => x !== g && root(x) === root(g)).sort((a, b) => a.due_date.localeCompare(b.due_date))[0], due = next ?? g, late = due.due_date < now;
+    return <li key={g.id}><Link href={`/goals?goal=${g.id}`} className="row-hit grid gap-1.5 rounded-md py-3.5"><span className="flex items-baseline justify-between gap-5"><strong className="text-[17px] leading-snug font-semibold">{g.title}</strong><span className="flex-none text-right text-sm text-soft">{g.metric_name ? <><strong className="text-lg font-semibold text-chalk">{g.current}</strong> to {g.metric_target}</> : `${g.proven} verified`}</span></span>
+      {g.metric_name && <Block state="running" size={0} fill={g.progress} className="h-3" />}
+      <span className="text-sm text-soft">{next && `${next.title}, `}<span className={`whitespace-nowrap ${late ? 'text-bad' : ''}`}>{next ? dueText(due.due_date, now).replace(/^D/, 'd') : dueText(due.due_date, now)}</span></span></Link></li>; })}</ul>;
 }

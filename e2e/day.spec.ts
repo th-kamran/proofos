@@ -2,7 +2,7 @@ import { expect, join, lock, photo, planToday, row, sheet, test } from './help.t
 
 test('a whole day, from the first visit to the closed record', async ({ page }) => {
   test.slow(); await join(page, 'day');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText('A plan is not progress. Proof is.');
+  await expect(page.getByRole('heading', { name: 'No plan for today' })).toBeVisible();
   await page.getByRole('button', { name: 'Add my 2027 objectives' }).click(); await page.getByRole('link', { name: 'Plan today' }).click();
 
   // Planning
@@ -21,7 +21,7 @@ test('a whole day, from the first visit to the closed record', async ({ page }) 
 
   // Working
   await page.getByRole('button', { name: 'Start', exact: true }).click(); await expect(page.getByRole('heading', { name: 'Now' })).toBeVisible();
-  await page.goto('/'); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Solve ten problems'); await expect(page.getByRole('timer')).toHaveText(/0:00:\d\d/);
+  await page.goto('/'); await expect(page.getByRole('heading', { name: 'Solve ten problems' })).toBeVisible(); await expect(page.getByRole('timer')).toHaveText(/0:00:\d\d/);
   await page.getByRole('button', { name: 'Focus' }).click(); await expect(page.getByRole('button', { name: 'Leave focus' })).toBeVisible(); await page.getByRole('button', { name: 'Pause' }).click(); await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible(); await page.waitForLoadState('networkidle');
   await page.goBack(); await expect(page.getByRole('button', { name: 'Leave focus' })).toBeHidden(); // Back closes it
 
@@ -46,7 +46,7 @@ test('a whole day, from the first visit to the closed record', async ({ page }) 
   await page.getByRole('button', { name: 'Continue' }).click(); await page.getByLabel('One thing you will do differently').fill('Start before dinner'); await page.getByText('8 h', { exact: true }).click(); await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^Victory, \d+ of 100$/); await page.getByLabel('This is an honest record of the day.').check(); await page.getByRole('button', { name: 'Close the day' }).click();
   await expect(page.getByText('Closed and part of your record.')).toBeVisible(); await expect(page.getByText('Victory', { exact: true })).toBeVisible(); await expect(page.getByRole('button', { name: 'Prove it' })).toHaveCount(0);
-  await page.goto('/'); await expect(page.getByRole('heading', { level: 1 })).toHaveText('Victory'); await expect(page.getByRole('link', { name: 'Plan tomorrow' })).toBeVisible();
+  await page.goto('/'); await expect(page.getByRole('heading', { name: /^Victory, \d+ of 100$/ })).toBeVisible(); await expect(page.getByRole('link', { name: 'Plan tomorrow' })).toBeVisible(); await expect(page.getByText('1 day in a row')).toBeVisible(); await expect(page.getByText('1 of 1 day planned and reviewed.')).toBeVisible();
 });
 
 test('a presentation mistake never becomes a record: undo, unfinished work and a day that cannot be changed', async ({ page }) => {

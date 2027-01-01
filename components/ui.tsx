@@ -15,7 +15,7 @@ export function DayBar({ tasks, closed = false, labels = false, height = 52, ope
   const c = counts(tasks), wide = (t: Row) => ({ flex: `${PRIORITY_WEIGHT[t.priority]} 1 0` }), block = (t: Row) => <Block {...blockOf(t, closed)} size={0} style={{ height }} />;
   if (!labels) return <div role="img" aria-label={`${c.all} commitments: ${c.proved} verified, ${c.done - c.proved} only claimed, ${c.all - c.done} open`} className="flex gap-1.5">{tasks.map(t => <span key={t.id} className="min-w-0" style={wide(t)}>{block(t)}</span>)}</div>;
   return <ul className="flex gap-1.5">{tasks.map(t => {
-    const body = <>{block(t)}<span className="hidden text-sm leading-tight text-soft md:line-clamp-2">{t.title}</span></>, rest = { 'aria-label': `${t.title}: ${stateText(t as any, closed)}`, className: 'grid w-full content-start gap-2 text-left' };
+    const body = <>{block(t)}<span className={`hidden text-sm leading-tight text-soft ${PRIORITY_WEIGHT[t.priority] > 1 ? 'md:line-clamp-2' : 'truncate md:block'}`}>{t.title}</span></>, rest = { title: t.title, 'aria-label': `${t.title}: ${stateText(t as any, closed)}`, className: 'grid w-full content-start gap-2 text-left' };
     return <li key={t.id} className="min-w-0" style={wide(t)}>{open ? <button type="button" onClick={() => open(t.id)} {...rest}>{body}</button> : <Link href={`/missions?${t.date ? `date=${t.date}&` : ''}task=${t.id}`} scroll={false} {...rest}>{body}</Link>}</li>;
   })}</ul>;
 }
