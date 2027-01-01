@@ -97,6 +97,20 @@ Open the address Vercel shows, create your account and enter the code. Save the 
 
 Every push to the `main` branch now updates the site.
 
+### Without GitHub
+
+You can also publish straight from this folder with Vercel's command line tool, after `vercel login`. These commands create the project, add a free database in Singapore and publish:
+
+```powershell
+vercel link
+vercel integration add neon --plan free_v3 -m region=sin1 -m auth=false -e production --no-env-pull
+vercel deploy --prod
+```
+
+Create your account straight away. Without a `SIGNUP_CODE`, the first person to open the address can take the only account.
+
+To publish a new version, run the last command again. Pushing to GitHub does not update a site published this way. `.vercelignore` keeps your local records out of the upload, so leave that file in place.
+
 ### Good to know
 
 - The site runs in Singapore, next to the database. That is set in `vercel.json`. If you pick another Neon region, change it to match, or every page gets slow.
@@ -161,7 +175,7 @@ A board is a plan, so it never counts as evidence.
 npm run reset-password -- you@example.com
 ```
 
-For the online version, give the terminal the connection string from Neon first:
+For the online version, give the terminal the connection string from Neon first. If you created the database through Vercel, it is there under Storage, **Open in Neon**, **Connect**.
 
 ```powershell
 $env:DATABASE_URL = "paste the connection string here"

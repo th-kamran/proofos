@@ -1,0 +1,13 @@
+# "vercel deploy" does not read .gitignore. Without this file it uploads the local records in .data.
+.data
+.env
+.env.*
+.vercel
+.next
+node_modules
+.claude
+.github
+tests
+*.tsbuildinfo
+next-env.d.ts
+public/excalidraw
