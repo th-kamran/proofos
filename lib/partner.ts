@@ -46,8 +46,9 @@ export async function answer(p: Partner, input: unknown) {
   const v = z.object({ evidence: Id, verdict: z.enum(['agree', 'question']), note: text(200).optional().default('') }).parse(input), to = today();
   const [e] = await q('select e.id, e.description from evidence e left join tasks t on t.user_id = e.user_id and t.id = e.task_id where e.user_id = $1 and e.id = $2 and coalesce(t.date, e.date) between $3 and $4 and e.category = any($5::text[])', [p.user_id, v.evidence, shift(to, 1 - DAYS), to, p.areas]);
   if (!e) throw new UserError('This proof is not shared with you any more.');
+  const [{ busy }] = await q(`select count(*) > 0 as busy from checks where partner_id = $1 and verdict = 'question' and at > now() - interval '5 minutes'`, [p.id]);
   await q('insert into checks (user_id, evidence_id, partner_id, verdict, note) values ($1,$2,$3,$4,$5) on conflict (evidence_id, partner_id) do update set verdict = excluded.verdict, note = excluded.note, at = now(), read_at = null', [p.user_id, e.id, p.id, v.verdict, v.verdict === 'question' ? v.note : '']);
-  if (v.verdict === 'question') await push(p.user_id, { title: `${p.name} has a question`, body: v.note ? `“${v.note}” About: ${e.description}` : `About: ${e.description}`, url: '/', tag: `check-${e.id}` }).catch(() => {}); // the answer is saved either way
+  if (v.verdict === 'question' && !busy) await push(p.user_id, { title: `${p.name} has a question`, body: v.note ? `“${v.note}” About: ${e.description}` : `About: ${e.description}`, url: '/', tag: `check-${e.id}` }).catch(() => {}); // several questions in a row ring once, and all of them are on the dashboard
 }
 /** Answers the owner has not seen yet. */
 export const unread = (uid: string) => q('select p.name, c.verdict, c.note, c.at, e.id, e.description, e.task_id, t.date as task_date from checks c join partners p on p.id = c.partner_id join evidence e on e.id = c.evidence_id left join tasks t on t.user_id = e.user_id and t.id = e.task_id where c.user_id = $1 and c.read_at is null order by c.verdict desc, c.at desc limit 30', [uid]);
