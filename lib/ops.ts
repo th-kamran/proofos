@@ -7,8 +7,10 @@ import { isDay, shift, today } from './dates.ts';
 import { computeScore, DEFAULT_WEIGHTS, type ScoreTask, type Weights } from './score.ts';
 import { IMAGE, MAX_FILE, sniff } from './files.ts';
 import { LIMITS } from './labels.ts';
+import { mayUpload } from './limits.ts';
 import { checkLink, parseLink } from './linkcheck.ts';
 import { moveRevisit } from './revisits.ts';
+import { forgetKeys, keepBytes } from './store.ts';
 import { isVague } from './words.ts';
 
 export const text = (max: number, min = 0, msg?: string) => z.string().trim().min(min, msg).max(max, `Keep this under ${max} characters.`);
@@ -180,6 +182,8 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
     note = 'File stored as submitted. Nobody has checked its contents.';
     if (file.thumb && (v.kind !== 'image' || file.thumb.length > 80_000 || !IMAGE.includes(sniff(file.thumb) ?? ''))) file.thumb = null;
   }
+  const sha = mime && file ? createHash('sha256').update(file.bytes).digest('hex') : '', twice = async (run: Q) => { const [dup] = await run('select e.code from files f join evidence e on e.user_id = f.user_id and e.file_id = f.id where f.user_id = $1 and f.sha256 = $2 limit 1', [uid, sha]); if (dup) throw new UserError(`This exact file is already in the vault as ${dup.code}. New work needs new evidence.`); };
+  let kept: Awaited<ReturnType<typeof keepBytes>> | null = null; if (sha) { await twice(q); await mayUpload(uid, file!.bytes.length); kept = await keepBytes(uid, file!.bytes, mime); }
   return tx(async t => {
     let date = today(), category = v.category, after = false, finish = false, revisit: string | null = null;
     if (v.task_id) {
@@ -191,11 +195,9 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
     if (!category) throw new UserError('Choose an area.');
     if (v.kind === 'text') { const [same] = await t(`select code from evidence where user_id = $1 and kind = 'text' and md5(body) = md5($2) limit 1`, [uid, v.body]); if (same) throw new UserError(`This exact text is already in the vault as ${same.code}. New work needs new evidence.`); }
     let fileId: string | null = null;
-    if (mime && file) {
-      const sha = createHash('sha256').update(file.bytes).digest('hex');
-      const [dup] = await t('select e.code from files f join evidence e on e.user_id = f.user_id and e.file_id = f.id where f.user_id = $1 and f.sha256 = $2 limit 1', [uid, sha]);
-      if (dup) throw new UserError(`This exact file is already in the vault as ${dup.code}. New work needs new evidence.`);
-      fileId = (await t('insert into files (user_id, name, mime, size, sha256, data, thumb) values ($1,$2,$3,$4,$5,$6,$7) returning id', [uid, file.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120) || 'file', mime, file.bytes.length, sha, file.bytes, file.thumb ?? null]))[0].id;
+    if (kept && file) {
+      await twice(t);
+      fileId = (await t('insert into files (user_id, name, mime, size, sha256, data, key, thumb) values ($1,$2,$3,$4,$5,$6,$7,$8) returning id', [uid, file.name.replace(/[^\p{L}\p{N}._ -]/gu, '_').slice(-120) || 'file', mime, file.bytes.length, sha, kept.data, kept.key, file.thumb ?? null]))[0].id;
     }
     const [{ evidence_seq }] = await t('update users set evidence_seq = evidence_seq + 1 where id = $1 returning evidence_seq', [uid]);
     const code = `EV-${date.slice(0, 4)}-${String(evidence_seq).padStart(4, '0')}`;
@@ -206,14 +208,15 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
       await moveRevisit(t, uid, revisit, true);
     }
     return { code, after, unproven: v.kind === 'link' && status === 'self_reported' };
-  });
+  }).catch(async e => { await forgetKeys([kept?.key]); throw e; });
 }
-export const removeEvidence = (uid: string, id: unknown) => tx(async t => {
+export async function removeEvidence(uid: string, id: unknown) { await forgetKeys(await takeOut(uid, id)); }
+const takeOut = (uid: string, id: unknown) => tx(async t => {
   const [e] = await t('select e.*, d.closed_at from evidence e left join tasks k on k.user_id = e.user_id and k.id = e.task_id left join days d on d.user_id = e.user_id and d.date = k.date where e.user_id = $1 and e.id = $2', [uid, Id.parse(id)]);
   if (!e) throw new UserError('That evidence could not be found.');
   if (e.closed_at && !e.after_close) throw new UserError('This evidence is part of a closed day, so it stays in the record.');
   await t('delete from evidence where user_id = $1 and id = $2', [uid, e.id]);
-  if (e.file_id) await t('delete from files where user_id = $1 and id = $2', [uid, e.file_id]);
+  return e.file_id ? (await t('delete from files where user_id = $1 and id = $2 returning key', [uid, e.file_id])).map(f => f.key as string | null) : [];
 });
 
 /* Closing a day */
@@ -300,9 +303,14 @@ export async function updateGoalMetric(uid: string, id: unknown, input: unknown)
 }
 
 /* Settings */
+/** Changes only what is given: every setting has a panel of its own. */
 export async function saveSettings(uid: string, input: Row) {
-  const name = text(60, 1, 'Enter your name.').parse(input.name), capacity = Num(30, 960, 'Set between 30 and 960 minutes.').parse(input.capacity);
-  const weights = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map(k => [k, Num(0, 100, 'Weights go from 0 to 100.').parse(input[k])]));
-  if (!weights.priority) throw new UserError('Priority tasks need a weight above 0. They are the point of the score.');
-  await q(`update users set name = $2, settings = settings || $3::jsonb where id = $1`, [uid, name, JSON.stringify({ weights, capacity, ...(input.calendar && { bs: input.bs === 'on' }) })]);
+  const name = input.name == null ? null : text(60, 1, 'Enter your name.').parse(input.name), set: Row = {};
+  if (input.capacity != null) set.capacity = Num(30, 960, 'Set between 30 and 960 minutes.').parse(input.capacity);
+  if (input.calendar) set.bs = input.bs === 'on';
+  if (input.priority != null) {
+    set.weights = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map(k => [k, Num(0, 100, 'Weights go from 0 to 100.').parse(input[k])]));
+    if (!set.weights.priority) throw new UserError('Priority tasks need a weight above 0. They are the point of the score.');
+  }
+  await q(`update users set name = coalesce($2, name), settings = settings || $3::jsonb where id = $1`, [uid, name, JSON.stringify(set)]);
 }

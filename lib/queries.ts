@@ -10,8 +10,9 @@ export const getDay = async (uid: string, date: string) => {
 /** What was attached to the tasks of one day. */
 export const dayProofs = (uid: string, date: string) => q('select e.id, e.task_id, e.code, e.kind, e.description, e.status, e.file_id, e.url from evidence e join tasks t on t.user_id = e.user_id and t.id = e.task_id where e.user_id = $1 and t.date = $2 order by e.submitted_at', [uid, date]);
 /** When the timer ran for the tasks of one day. Minutes added by hand have no time of day, so they are not part of this. */
+/** What the timer recorded on a day. A start that was taken back within a minute is not worth a line. */
 export const dayEntries = (uid: string, date: string) => q(`select x.id, x.task_id, t.title, t.status, x.started_at, coalesce(x.ended_at, now()) as ended_at, x.ended_at is null as running from time_entries x join tasks t on t.user_id = x.user_id and t.id = x.task_id
-  where x.user_id = $1 and t.date = $2 and x.manual_minutes is null and not x.auto_stopped order by x.started_at`, [uid, date]);
+  where x.user_id = $1 and t.date = $2 and x.manual_minutes is null and not x.auto_stopped and (x.ended_at is null or x.ended_at - x.started_at >= interval '1 minute') order by x.started_at`, [uid, date]);
 /** Every day on record, oldest first, with only what the year map and the streak need. */
 export const allDays = (uid: string) => q("select date, committed_at, outcome, auto_closed, rest, (score->>'total')::int as total from days where user_id = $1 order by date", [uid]);
 /** One week of days for moving around: which were planned, locked and closed. */
@@ -57,7 +58,7 @@ export async function findEvidence(uid: string, f: EvidenceFilter) {
   if (f.to) add('e.date <= ?', f.to);
   const from = `from evidence e left join tasks t on t.user_id = e.user_id and t.id = e.task_id left join days d on d.user_id = t.user_id and d.date = t.date left join files f on f.user_id = e.user_id and f.id = e.file_id where ${w.join(' and ')}`;
   const [rows, [{ n }]] = await Promise.all([
-    q(`select e.id, e.code, e.date, e.category, e.kind, e.description, e.body, e.url, e.file_id, e.status, e.status_note, e.after_close, e.submitted_at, t.title as task_title, t.date as task_date, d.closed_at is not null and not e.after_close as locked, f.name as file_name, f.mime, f.size ${from} order by e.date desc, e.submitted_at desc limit ${Math.floor(f.limit ?? PAGE)} offset ${PAGE * Math.max(0, Math.floor(f.page || 0))}`, p),
+    q(`select e.id, e.code, e.date, e.category, e.kind, e.description, e.body, e.url, e.file_id, e.status, e.status_note, e.after_close, e.submitted_at, t.title as task_title, t.date as task_date, d.closed_at is not null and not e.after_close as locked, f.name as file_name, f.mime, f.size, (select json_agg(json_build_object('name', p.name, 'verdict', c.verdict, 'note', c.note, 'at', c.at) order by c.at) from checks c join partners p on p.id = c.partner_id where c.evidence_id = e.id) as checks ${from} order by e.date desc, e.submitted_at desc limit ${Math.floor(f.limit ?? PAGE)} offset ${PAGE * Math.max(0, Math.floor(f.page || 0))}`, p),
     q(`select count(*)::int as n ${from}`, p),
   ]);
   return { rows, total: n as number };

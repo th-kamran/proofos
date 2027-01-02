@@ -17,8 +17,15 @@ const checks: Record<string, () => Promise<unknown>> = {
   },
   'pages are closed to visitors': () => Promise.all(['/', '/missions', '/missions/review', '/evidence', '/goals', `/goals/${someone}/plan`, '/analytics', '/coach', '/settings'].map(async p => { const r = await status(p, 307); must(r.headers.get('location')?.endsWith('/login'), `${p} sends visitors to ${r.headers.get('location')}`); })),
   'records, files and boards are closed to visitors': () => Promise.all([status('/api/export', 404), status('/api/find?q=test', 404), status(`/api/files/${someone}`, 404), status('/api/plans/library', 401), status(`/api/plans/${someone}`, 401), status('/api/export', 404, { headers: { cookie: 'proofos_session=made-up' } })]),
+  'the privacy page is open, and private links cannot be guessed': async () => {
+    must((await (await status('/privacy', 200)).text()).includes('Who can see it'), 'the privacy page has other content than expected'); must((await (await status(`/w/${'a'.repeat(32)}`, 200)).text()).includes('This link no longer works'), 'a made-up link opens something'); await status(`/w/${'a'.repeat(32)}/files/${someone}`, 404);
+  },
+  'a phone can work offline, and nobody else can send for it': async () => {
+    const r = await status('/sw.js', 200); must(r.headers.get('cache-control')?.includes('no-cache') && r.headers.get('content-type')?.includes('javascript'), 'the service worker is not served as it should be'); await status('/api/act', 403, { method: 'POST' }); await status('/api/act', 401, { method: 'POST', headers: { 'sec-fetch-site': 'same-origin' } });
+    for (const q of ['daily', 'reminders']) { const x = await get(`/api/queue/${q}`, { method: 'POST', body: '{}' }); must(x.status >= 400, `anyone can start ${q}`); }
+  },
   'security headers are set': async () => {
-    const h = (await get('/login')).headers; must(h.get('content-security-policy')?.includes("frame-ancestors 'none'"), 'other sites can put the app in a frame'); must(h.get('x-content-type-options') === 'nosniff', 'nosniff is missing'); must(h.get('x-robots-tag') === 'noindex', 'search engines may list the app'); must(!h.get('x-powered-by'), 'the app names its software');
+    const h = (await get('/login')).headers; const csp = h.get('content-security-policy') ?? ''; must(csp.includes("frame-ancestors 'none'"), 'other sites can put the app in a frame'); must(csp.includes("connect-src 'self'") && csp.includes("default-src 'self'"), 'pages may talk to other sites'); must(h.get('x-content-type-options') === 'nosniff', 'nosniff is missing'); must(h.get('x-robots-tag') === 'noindex', 'search engines may list the app'); must(!h.get('x-powered-by'), 'the app names its software');
   },
   'it installs on a phone: manifest and icons': async () => {
     const m = await (await status('/manifest.webmanifest', 200)).json(); must(m.name === 'ProofOS' && m.icons.length > 1, 'the manifest is incomplete');

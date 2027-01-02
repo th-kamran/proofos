@@ -1,7 +1,7 @@
 'use client';
 import type { ReactNode } from 'react';
 import Link from 'next/link';
-import { Tip } from './overlay.tsx';
+import { Tips } from './tips.tsx';
 import { Block } from './ui.tsx';
 import { nice } from '@/lib/dates.ts';
 
@@ -13,13 +13,13 @@ export type Column = { key: string; label: string; title: string; proven: number
 export function Stacks({ data, single }: { data: Column[]; single: boolean }) {
   const all = (d: Column) => d.proven + d.claimed + d.open, most = Math.max(1, ...data.map(all)), room = 196, tight = data.length > 14, gap = tight ? 2 : 4, one = Math.min(30, (room - gap * (most - 1)) / most), says = (d: Column) => `${d.proven} verified, ${d.claimed} claimed, ${d.open} ${d.closed ? 'not done' : 'open'}`;
   const parts = (d: Column) => [['open', d.closed ? 'missed' : 'planned', d.open], ['claimed', 'completed', d.claimed], ['proven', 'verified', d.proven]] as const;
-  return <div>
+  return <Tips>
     <div aria-hidden="true" className={`flex items-end border-b-[1.5px] border-faint pb-1 ${tight ? 'gap-[3px]' : 'gap-2 sm:gap-3'}`} style={{ height: room + 6 }}>{data.map(d => {
       const body = single ? parts(d).flatMap(([k, s, n]) => Array.from({ length: n }, (_, i) => <Block key={k + i} state={s} size={0} className={tight ? '!border' : ''} style={{ height: one }} />)) : parts(d).map(([k, s, n]) => n > 0 && <Block key={k} state={s === 'missed' ? 'planned' : s} size={0} style={{ height: Math.max(4, n / most * (room - 10)) }} />), cls = 'flex h-full min-w-0 flex-1 flex-col justify-end';
-      return <Tip key={d.key} text={<><strong className="block">{d.title}</strong>{all(d) ? says(d) : 'Nothing planned'}</>}>{d.href && all(d) > 0 ? <Link href={d.href} tabIndex={-1} prefetch={false} className={cls} style={{ gap }}>{body}</Link> : <span className={cls} style={{ gap }}>{body}</span>}</Tip>; })}</div>
+      const tip = `${d.title}\n${all(d) ? says(d) : 'Nothing planned'}`; return d.href && all(d) > 0 ? <Link key={d.key} href={d.href} tabIndex={-1} prefetch={false} data-tip={tip} className={cls} style={{ gap }}>{body}</Link> : <span key={d.key} data-tip={tip} className={cls} style={{ gap }}>{body}</span>; })}</div>
     <div aria-hidden="true" className={`mt-1.5 flex text-sm text-soft ${tight ? 'gap-[3px]' : 'gap-2 sm:gap-3'}`}>{data.map((d, i) => <span key={d.key} className={`flex min-w-0 flex-1 justify-center whitespace-nowrap ${d.now ? 'font-semibold text-chalk' : ''}`}>{few(i, data.length) ? d.label : ''}</span>)}</div>
     <Table head={['', 'Verified', 'Claimed', 'Not done']} rows={data.filter(all).map(d => [d.title, d.proven, d.claimed, d.open])} />
-  </div>;
+  </Tips>;
 }
 
 export type Dot = { key: string; at: number; value: number | null; title: string; note?: string };
@@ -27,16 +27,16 @@ export type Dot = { key: string; at: number; value: number | null; title: string
 export function Plot({ dots, low, high, ticks, guide, labels, height = 196, name }: { dots: Dot[]; low: number; high: number; ticks: number[]; guide?: number; labels: { at: number; text: string; now?: boolean }[]; height?: number; name: string }) {
   const y = (v: number) => Math.max(0, Math.min(100, (v - low) / (high - low) * 100)), x = (a: number) => 2 + a * 96, runs: Dot[][] = [[]];
   for (const d of dots) if (d.value == null) runs.push([]); else runs.at(-1)!.push(d);
-  return <div>
+  return <Tips>
     <div aria-hidden="true" className="relative ml-10" style={{ height }}>
       {ticks.map(t => <div key={t} className="absolute inset-x-0 border-t border-line" style={{ bottom: `${y(t)}%` }}><span className="absolute -left-10 w-8 -translate-y-1/2 text-right text-sm text-soft">{t}</span></div>)}
       {guide != null && <div className="absolute inset-x-0 border-t-[1.5px] border-dashed border-faint" style={{ bottom: `${y(guide)}%` }}><span className="absolute -left-10 w-8 -translate-y-1/2 text-right text-sm font-semibold">{guide}</span></div>}
       <svg viewBox="0 0 100 100" preserveAspectRatio="none" className="absolute inset-0 size-full overflow-visible" aria-hidden="true">{runs.filter(r => r.length > 1).map(r => <path key={r[0].key} d={r.map((d, i) => `${i ? 'L' : 'M'}${x(d.at)} ${100 - y(d.value!)}`).join('')} fill="none" stroke="var(--chalk)" strokeWidth={2.25} strokeLinejoin="round" strokeLinecap="round" vectorEffect="non-scaling-stroke" />)}</svg>
-      {dots.map(d => d.value != null && <Tip key={d.key} text={<><strong className="block">{d.title}</strong>{name} {d.value}{d.note && <span className="block">{d.note}</span>}</>}><span className="absolute grid size-7 -translate-x-1/2 translate-y-1/2 place-items-center" style={{ left: `${x(d.at)}%`, bottom: `${y(d.value)}%` }}><i className={`block rounded-full bg-chalk shadow-[0_0_0_2.5px_var(--board)] ${dots.length > 14 ? 'size-2' : 'size-2.5'}`} /></span></Tip>)}
+      {dots.map(d => d.value != null && <span key={d.key} data-tip={`${d.title}\n${name} ${d.value}${d.note ? `\n${d.note}` : ''}`} className="absolute grid size-7 -translate-x-1/2 translate-y-1/2 place-items-center" style={{ left: `${x(d.at)}%`, bottom: `${y(d.value)}%` }}><i className={`block rounded-full bg-chalk shadow-[0_0_0_2.5px_var(--board)] ${dots.length > 14 ? 'size-2' : 'size-2.5'}`} /></span>)}
     </div>
     <div aria-hidden="true" className="relative mt-2 ml-10 h-5 text-sm text-soft">{labels.map(l => <span key={l.at} className={`absolute -translate-x-1/2 whitespace-nowrap ${l.now ? 'font-semibold text-chalk' : ''}`} style={{ left: `${x(l.at)}%` }}>{l.text}</span>)}</div>
     <Table head={['', name]} rows={dots.filter(d => d.value != null).map(d => [d.title, d.value!])} />
-  </div>;
+  </Tips>;
 }
 export type ScorePoint = { key: string; label: string; title: string; score: number | null; now?: boolean };
 export const ScorePlot = ({ data, name = 'Score' }: { data: ScorePoint[]; name?: string }) => { const at = (i: number) => data.length > 1 ? i / (data.length - 1) : 0.5; return <Plot name={name} low={0} high={100} ticks={[0, 50, 100]} guide={70} dots={data.map((d, i) => ({ key: d.key, at: at(i), value: d.score, title: d.title }))} labels={data.map((d, i) => ({ at: at(i), text: few(i, data.length) ? d.label : '', now: d.now })).filter(l => l.text)} />; };

@@ -16,7 +16,7 @@ export function ScoreTable({ score }: { score: Score }) {
 /** The result of a closed day, and why. */
 export function Result({ day, reveal }: { day: Row; reveal?: boolean }) {
   const s = day.score as Score;
-  return <section className="grid gap-5"><p className="flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="text-5xl font-semibold [font-stretch:80%]">{OUTCOME[s.outcome]}</span><span className="text-xl text-soft">{s.total} of 100</span></p>
+  return <section className="grid gap-5"><p className="flex flex-wrap items-baseline gap-x-5 gap-y-1"><span className="text-5xl font-semibold [font-stretch:84%]">{OUTCOME[s.outcome]}</span><span className="text-xl text-soft">{s.total} of 100</span></p>
     <ScoreBar parts={s.components} total={s.total} reveal={reveal} />
     <div className="grid max-w-[68ch] gap-1.5"><ul className="grid gap-1">{s.reasons.map(x => <li key={x}>{x}</li>)}</ul>
       {day.auto_closed && <p className="text-soft">You did not review this day, so it was closed as it stood.</p>}{day.difficult && <p className="text-soft">You marked this as a difficult day. The score is not adjusted for it, but the coach takes it into account.</p>}</div></section>;

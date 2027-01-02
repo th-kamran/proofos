@@ -3,6 +3,8 @@ import { z } from 'zod';
 import { q, tx, type Row } from './db.ts';
 import { UserError } from './errors.ts';
 import { IMAGE, sniff } from './files.ts';
+import { mayUpload } from './limits.ts';
+import { forgetKeys, keepBytes, openPicture } from './store.ts';
 
 export const MAX_BOARD = 4_000_000, MAX_PICTURE = 4_194_304, MAX_PICTURES = 60;
 const isId = (v: string) => z.uuid().safeParse(v).success;
@@ -30,7 +32,8 @@ export async function loadPlan(uid: string, goal: string, since = -1) {
 export async function savePlan(uid: string, goal: string, input: unknown) {
   const v = Board.parse(input), used = v.elements.flatMap(e => e.fileId ? [e.fileId] : []);
   if (!isId(goal)) throw new UserError('That goal could not be found.');
-  return tx(async t => {
+  let gone: (string | null)[] = [];
+  const done = await tx(async t => {
     const [g] = await t('select status from goals where user_id = $1 and id = $2 for update', [uid, goal]);
     if (!g) throw new UserError('That goal could not be found.');
     if (g.status !== 'active') throw new UserError(CLOSED);
@@ -40,9 +43,10 @@ export async function savePlan(uid: string, goal: string, input: unknown) {
       on conflict (goal_id) do update set version = $3, elements = $4, background = $5, grid = $6, shapes = $7, updated_at = now()`,
       [uid, goal, v.base + 1, JSON.stringify(v.elements), v.background, v.grid, v.elements.filter(e => !e.isDeleted).length]);
     // Pictures that have been off the board for a day are removed. Until then an undo can still bring them back.
-    await t(`delete from plan_files where user_id = $1 and goal_id = $2 and created_at < now() - interval '1 day' and not (id = any($3::text[]))`, [uid, goal, used]);
+    gone = (await t(`delete from plan_files where user_id = $1 and goal_id = $2 and created_at < now() - interval '1 day' and not (id = any($3::text[])) returning key`, [uid, goal, used])).map(f => f.key);
     return { version: v.base + 1, files: await pictures(uid, goal, t) };
   });
+  await forgetKeys(gone); return done;
 }
 
 export function pictureType(b: Uint8Array) {
@@ -58,9 +62,11 @@ export async function savePicture(uid: string, goal: string, id: string, b: Uint
   if (!g) throw new UserError('That goal could not be found.');
   if (g.status !== 'active') throw new UserError(CLOSED);
   if (g.n >= MAX_PICTURES) throw new UserError(`A board can hold ${MAX_PICTURES} pictures.`);
-  await q('insert into plan_files (goal_id, id, user_id, mime, size, data) values ($1,$2,$3,$4,$5,$6) on conflict do nothing', [goal, id, uid, type, b.length, b]);
+  if ((await q('select 1 from plan_files where goal_id = $1 and id = $2', [goal, id])).length) return;
+  await mayUpload(uid, b.length); const kept = await keepBytes(uid, b, type);
+  if (!(await q('insert into plan_files (goal_id, id, user_id, mime, size, data, key) values ($1,$2,$3,$4,$5,$6,$7) on conflict do nothing returning id', [goal, id, uid, type, b.length, kept.data, kept.key])).length) await forgetKeys([kept.key]);
 }
-export const loadPicture = async (uid: string, goal: string, id: string): Promise<Row | undefined> => isId(goal) ? (await q('select mime, data from plan_files where user_id = $1 and goal_id = $2 and id = $3', [uid, goal, id]))[0] : undefined;
+export const loadPicture = async (uid: string, goal: string, id: string) => isId(goal) ? openPicture(uid, goal, id) : undefined;
 
 /* Shapes the person saved to reuse on any board. */
 const Library = z.array(z.looseObject({ id: z.string().min(1).max(200), elements: z.array(z.looseObject({ type: z.string() })) })).max(2000);

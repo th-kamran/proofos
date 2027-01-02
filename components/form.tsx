@@ -1,25 +1,29 @@
 'use client';
 import { cloneElement, createContext, useContext, useId, useState, useTransition, type ButtonHTMLAttributes, type FormEvent, type InputHTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { unstable_rethrow } from 'next/navigation';
-import { toast as show, Toaster as Sonner } from 'sonner';
 import { mutate, type Result } from '@/app/actions.ts';
-import { Ask, Dialog, useDesk } from './overlay.tsx';
-export { Dialog };
+import { keep, LATER } from './outbox.ts';
+import { say, toast, Toaster } from './notice.tsx';
+import { Ask, Dialog } from './overlay.tsx';
+export { Dialog, toast, Toaster };
 
 export class LocalError extends Error {}
 const Pending = createContext(false);
-/** Only the latest step can be undone, so there is never a second Undo that means something else. */
-export const toast = (message: string, undo?: () => void) => show(message, undo && { id: 'undo', action: { label: 'Undo', onClick: undo }, duration: 7000 });
 /** While something is being saved, closing the page asks first, because it would cancel the request. */
 let saving = 0; const hold = (e: BeforeUnloadEvent) => e.preventDefault();
-async function save(op: string, fd: FormData) {
+async function save(op: string, fd: FormData): Promise<Result> {
   if (!saving++) addEventListener('beforeunload', hold);
-  try { return await mutate(op, fd); } finally { if (!--saving) removeEventListener('beforeunload', hold); }
+  const text = (k: string) => String(fd.get(k) ?? ''), title = text('_title') || text('description') || text('what'); fd.delete('_title');
+  // Some things can wait for a connection. They carry a number, so that one that did arrive is not done twice.
+  const later = async () => await keep(op, fd, title) ? { ok: true, message: 'Kept on this device. It is sent when you are online.' } : null; if (op in LATER) fd.set('_id', crypto.randomUUID());
+  try { return (!navigator.onLine && await later()) || await mutate(op, fd); }
+  catch (x) { unstable_rethrow(x); const kept = await later(); if (kept) return kept; throw x; }
+  finally { if (!--saving) removeEventListener('beforeunload', hold); }
 }
-/** Like run, for values that hold a file. `say`: whether success is worth a message. */
-export async function send(op: string, fd: FormData, say = true) {
+/** Like run, for values that hold a file. `loud`: whether success is worth a message. */
+export async function send(op: string, fd: FormData, loud = true) {
   let r: Result; try { r = await save(op, fd); } catch (x) { unstable_rethrow(x); r = { ok: false, message: 'The server could not be reached, so nothing was saved. Try again.' }; }
-  if (!r.ok) show.error(r.message); else if (r.message && say) show(r.message);
+  if (!r.ok) say({ text: r.message, bad: true }); else if (r.message && loud) toast(r.message);
   return r.ok;
 }
 /** Runs one operation from code, for menus and undo. */
@@ -27,7 +31,7 @@ export async function run(op: string, values: Record<string, string>) {
   const fd = new FormData(); for (const [k, v] of Object.entries(values)) fd.set(k, v);
   let r: Result;
   try { r = await save(op, fd); } catch (x) { unstable_rethrow(x); r = { ok: false, message: 'The server could not be reached, so nothing was saved. Try again.' }; }
-  if (!r.ok) show.error(r.message); else if (r.message) show(r.message);
+  if (!r.ok) say({ text: r.message, bad: true }); else if (r.message) toast(r.message);
   return r.ok;
 }
 
@@ -85,5 +89,3 @@ export function Sure({ open, close, op, values, question, yes, prepare, children
   return <Ask open={open} close={close} question={question}><Form op={op} values={values} prepare={prepare} onDone={() => { close(); onDone?.(); }} className="grid gap-4">{children}
     <div className="flex flex-wrap gap-2"><Submit className="btn btn-now" busy="Working">{yes}</Submit><button type="button" className="btn" onClick={close}>Cancel</button></div></Form></Ask>;
 }
-/** Messages stay away from the thumb: at the top on a phone, where no buttons are, and at the bottom on a wide screen. */
-export const Toaster = () => <Sonner position={useDesk() ? 'bottom-center' : 'top-center'} offset={{ bottom: 28, top: 20 }} mobileOffset={{ top: 'calc(10px + env(safe-area-inset-top, 0px))' }} gap={8} toastOptions={{ unstyled: true, classNames: { toast: 'flex w-full items-center gap-4 rounded-[10px] bg-chalk px-4 py-3 text-board shadow-[0_2px_6px_rgb(0_0_0/.18),0_14px_36px_rgb(0_0_0/.28)]', content: 'flex-1', title: 'text-[15px] leading-snug font-medium', error: '!bg-bad', actionButton: 'flex-none rounded-md px-2 py-1 font-semibold underline underline-offset-4' } }} />;

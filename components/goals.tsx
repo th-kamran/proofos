@@ -1,6 +1,5 @@
 'use client';
 import { createContext, useContext, useRef, useState, type ReactNode } from 'react';
-import Link from 'next/link';
 import { AreaPicker } from './compose.tsx';
 import { Check, Dialog, Do, Field, Form, Submit, Sure } from './form.tsx';
 import { Icon } from './icons.tsx';
@@ -46,7 +45,7 @@ export function GoalHost({ goals, now, children }: { goals: GoalView[]; now: str
       <p className="text-lg leading-snug"><span className="text-soft">Achieved when: </span>{g.done_definition}</p>
       {g.metric_name && <div className="grid gap-4"><Metric g={g} />{live && <button type="button" className="btn btn-sm justify-self-start" onClick={() => show(g.id, 'number')}>Update the number</button>}</div>}
       <p className="text-soft">{g.planned ? `${g.planned} linked ${g.planned === 1 ? 'task' : 'tasks'}, ${g.done} done, ${g.proven} verified.` : 'No task has worked towards this yet.'}{g.chain.length > 0 && ` It serves “${g.chain.at(-1)}”.`}</p>
-      <div className="flex flex-wrap gap-2"><Link href={`/goals/${g.id}/plan`} prefetch={false} className="btn"><Icon name="board" size={18} />{g.has_plan ? 'Open the planning board' : live ? 'Plan it on a board' : 'Planning board'}</Link>{live && <More label="More about this goal" className="btn !px-3.5" items={[{ label: 'Edit', icon: 'edit', onSelect: () => show(g.id, 'edit') }, { label: 'Mark as achieved', icon: 'check', onSelect: () => setAsk('achieved') }, { label: 'Drop this goal', icon: 'close', onSelect: () => setAsk('dropped') }]} />}</div>
+      <div className="flex flex-wrap gap-2">{/* a full page load, because the board has security rules of its own */}<a href={`/goals/${g.id}/plan`} className="btn"><Icon name="board" size={18} />{g.has_plan ? 'Open the planning board' : live ? 'Plan it on a board' : 'Planning board'}</a>{live && <More label="More about this goal" className="btn !px-3.5" items={[{ label: 'Edit', icon: 'edit', onSelect: () => show(g.id, 'edit') }, { label: 'Mark as achieved', icon: 'check', onSelect: () => setAsk('achieved') }, { label: 'Drop this goal', icon: 'close', onSelect: () => setAsk('dropped') }]} />}</div>
       {live ? g.level !== 'week' && <div className="sheet-foot"><button type="button" className={`btn flex-1 ${g.steps ? '' : 'btn-now'}`} onClick={() => show(g.id, 'step')}><Icon name="plus" size={18} />Add a step</button></div> : <div className="sheet-foot"><Do op="goalStatus" values={{ id: g.id, status: 'active' }} className="btn flex-1" busy="Reopening">Reopen this goal</Do></div>}
       <Sure open={ask === 'achieved'} close={() => setAsk(null)} op="goalStatus" values={{ id: g.id, status: 'achieved' }} question="Is this true today?" yes="Yes, it is achieved" onDone={hide}><p className="text-soft">You said it is achieved when: {g.done_definition}</p></Sure>
       <Sure open={ask === 'dropped'} close={() => setAsk(null)} op="goalStatus" values={{ id: g.id, status: 'dropped' }} question="Drop this goal?" yes="Drop it" onDone={hide}><p className="text-soft">It moves to the closed goals at the bottom of the page. Its record stays, and you can reopen it.</p></Sure></div>)}</Sheet></Ctx>;

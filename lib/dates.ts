@@ -17,6 +17,8 @@ export const monthStart = (k: string) => k.slice(0, 8) + '01';
 export const monthEnd = (k: string) => { const [y, m] = k.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 export const dayNumber = (k: string) => between(k.slice(0, 4) + '-01-01', k) + 1;
 export const nice = (k: string, o: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short' }) => utc(k).toLocaleDateString('en-GB', { ...o, timeZone: 'UTC' });
+/** A day and a time in Nepal as a moment. Nepal has no summer time. */
+export const at = (k: string, time: string) => new Date(`${k}T${time}:00+05:45`);
 export const clock = (d: Date | string) => new Date(d).toLocaleTimeString('en-GB', { timeZone: TZ, hour: '2-digit', minute: '2-digit' });
 /** Non-breaking spaces, so "1 h 25 min" never splits over two lines. */
 export const mins = (m: number) => { const r = Math.round(m); return (r < 60 ? `${r} min` : `${Math.floor(r / 60)} h${r % 60 ? ` ${r % 60} min` : ''}`).replaceAll(' ', '\u00a0'); };

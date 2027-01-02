@@ -4,7 +4,7 @@ export const PASSWORD = 'a long enough password';
 export const test = base.extend<{ quiet: void }>({
   quiet: [async ({ page }, use) => {
     const errors: string[] = [];
-    const known = /status of 4\d\d|unload is not allowed/; // pages that are missing on purpose, and a notice about the drawing editor's own code
+    const known = /status of 4\d\d|unload is not allowed|ERR_INTERNET_DISCONNECTED|status of 503 \(\)|ERR_FAILED|Failed to fetch RSC payload/; // pages that are missing on purpose, a notice about the drawing editor's own code, and tests without a connection
     page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !known.test(m.text())) errors.push(m.text()); });
     await use(); expect(errors, 'errors in the browser console').toEqual([]);
   }, { auto: true }],

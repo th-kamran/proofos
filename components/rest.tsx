@@ -14,8 +14,8 @@ function RestForm({ date, close }: { date: string; close: () => void }) {
     <div className="sheet-foot"><Submit className="btn btn-now flex-1" busy="Saving">Save</Submit></div>
   </Form>;
 }
-export function WeeklyOff({ days }: { days: number[] }) {
+export function WeeklyOff({ days, done }: { days: number[]; done?: () => void }) {
   const [set, setSet] = useState(days.reduce((a, d) => a | 1 << d, 0));
-  return <Form op="saveDaysOff" className="grid justify-items-start gap-4"><Repeat legend="Off every" value={set} onChange={setSet} />{[0, 1, 2, 3, 4, 5, 6].filter(i => set & 1 << i).map(i => <input key={i} type="hidden" name="day" value={i} />)}<Submit className="btn btn-sm !min-h-11" busy="Saving">Save days off</Submit></Form>;
+  return <Form op="saveDaysOff" onDone={done} className="grid justify-items-start gap-4"><Repeat legend="Off every" value={set} onChange={setSet} />{[0, 1, 2, 3, 4, 5, 6].filter(i => set & 1 << i).map(i => <input key={i} type="hidden" name="day" value={i} />)}<Submit className="btn btn-sm !min-h-11" busy="Saving">Save days off</Submit></Form>;
 }
 export const PlanAnyway = ({ date }: { date: string }) => <button type="button" className="btn !min-h-13 max-sm:w-full" onClick={() => void run('setRest', { from: date, kind: '' })}>Plan something anyway</button>;

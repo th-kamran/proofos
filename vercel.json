@@ -1,4 +1,11 @@
 {
   "$schema": "https://openapi.vercel.sh/vercel.json",
-  "regions": ["sin1"]
+  "regions": ["sin1"],
+  "functions": {
+    "app/api/queue/reminders/route.ts": { "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "reminders", "retryAfterSeconds": 60, "maxDeliveries": 6 }] },
+    "app/api/queue/daily/route.ts": { "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "daily", "retryAfterSeconds": 300, "maxDeliveries": 8 }] }
+  },
+  "schedules": {
+    "daily": { "schedule": "10 0 * * *", "timezone": "Asia/Kathmandu", "topic": "daily" }
+  }
 }

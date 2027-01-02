@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { q, type Row } from './db.ts';
 import { UserError } from './errors.ts';
 import { neon, neonOn, type Account, type Refusal } from './neon.ts';
+import { folder, forgetKeys, list, remote } from './store.ts';
 
 /* Passwords of accounts that are not in Neon Auth: local use, and accounts from before it was added. */
 const N = 2 ** 15, KEY = 64;
@@ -116,7 +117,7 @@ export async function confirmEmail(u: Row, code: unknown, origin?: string | null
 
 export async function userForToken(token?: string): Promise<Row | null> {
   if (!token) return null;
-  return (await q('select u.id, u.email, u.name, u.settings, u.created_at, u.auth_id is not null as in_neon, u.email_confirmed from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()', [sha(token)]))[0] ?? null;
+  return (await q('select u.id, u.email, u.name, u.settings, u.created_at, u.auth_id is not null as in_neon, u.email_confirmed, u.seen_on from sessions s join users u on u.id = s.user_id where s.token_hash = $1 and s.expires_at > now()', [sha(token)]))[0] ?? null;
 }
 export const signOut = (token: string) => q('delete from sessions where token_hash = $1', [sha(token)]);
 export const signOutOthers = (userId: string, token: string) => q('delete from sessions where user_id = $1 and token_hash <> $2', [userId, sha(token)]);
@@ -137,4 +138,10 @@ export async function changePassword(userId: string, current: unknown, next: unk
 export async function moveToNeon(userId: string, password: unknown, origin?: string | null) {
   const pw = typed(password), { u } = await confirmPassword(userId, pw, origin);
   if (u.password_hash && !await adopt(u, pw, origin)) throw new UserError(pw.length < 8 || pw.length > 128 ? 'Neon Auth needs a password of 8 to 128 characters. Change your password first.' : 'Neon Auth already has this email with a different password. Sign out, then choose “Forgot your password?”.');
+}
+/** Deletes a person with everything that belongs to them. Neon Auth does not let an app delete a sign-in, so its number is kept for the owner of the site, who can. */
+export async function deleteAccount(userId: string, password: unknown, origin?: string | null) {
+  const { u } = await confirmPassword(userId, typed(password), origin), keys = remote() ? await list(folder(userId)).catch(() => [folder(userId)]) : [];
+  await q('delete from users where id = $1', [userId]); await forgetKeys(keys);
+  if (u.auth_id) await q(`insert into leftovers (kind, ref) values ('sign-in', $1) on conflict do nothing`, [u.auth_id]);
 }

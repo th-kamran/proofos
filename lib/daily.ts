@@ -1,0 +1,14 @@
+// What has to happen once a day, whether or not anyone opens the app. One part that fails does not stop the others, but the whole is tried again.
+import { backUp } from './backup.ts';
+import { q } from './db.ts';
+import { arm } from './remind.ts';
+import { drop, list, moveOut, remote } from './store.ts';
+export async function daily() {
+  const wrong: unknown[] = [], step = async (name: string, f: () => Promise<unknown>) => { try { const r = await f(); console.log(`daily: ${name}`, r ?? 'done'); } catch (e) { console.error(`daily: ${name} failed`, e); wrong.push(e); } };
+  await step('reminders', () => arm());
+  await step('backup', backUp);
+  await step('files moved out of the database', () => moveOut());
+  await step('leftovers', async () => { if (remote()) for (const { ref } of await q(`select ref from leftovers where kind = 'files' limit 50`)) { await drop(ref.endsWith('/') ? await list(ref) : [ref]); await q(`delete from leftovers where kind = 'files' and ref = $1`, [ref]); } });
+  await step('old entries', async () => { await q(`delete from arrivals where at < now() - interval '30 days'`); await q(`delete from usage where day < now() - interval '7 days'`); await q(`delete from problems where at < now() - interval '30 days' or id < (select max(id) - 2000 from problems)`); });
+  if (wrong.length) throw new Error(`${wrong.length} daily steps failed`);
+}

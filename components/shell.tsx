@@ -1,17 +1,16 @@
 'use client';
-import { useEffect, useState, useTransition } from 'react';
+import { useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { leave } from '@/app/actions.ts';
 import { useBoard } from './board-pick.tsx';
 import { RunningPill } from './day.tsx';
-import { Slip } from './distraction.tsx';
+import { Install, SignOut, useSignOut } from './device.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Key, PAGES, type Add } from './pages.tsx';
+import { takeShared, type Shared } from './outbox.ts';
 import { More, Sheet, useSheet } from './overlay.tsx';
-import { QuickAdd } from './planner.tsx';
-import { Prove } from './prove.tsx';
+import { Prove, QuickAdd, Slip, warm } from './panels.tsx';
 import { Block, DayBar } from './ui.tsx';
 import { BOARDS, type Board } from '@/lib/labels.ts';
 import type { GoalOption, TaskView } from '@/lib/view.ts';
@@ -23,12 +22,14 @@ const Logo = () => <Link href="/" className="flex items-center gap-2.5 text-[21p
 
 export function Shell({ name, board, date, tasks, running, locked, closed, goals, known }: Props) {
   const path = usePathname(), router = useRouter(), here = (h: string) => (h === '/' ? path === '/' : path.startsWith(h)) ? 'page' as const : undefined;
-  const add = useSheet(), [what, setWhat] = useState<Add>('menu'), more = useSheet(), paint = useBoard(), [find, setFind] = useState(false), [quiet, setQuiet] = useState(false), [, start] = useTransition();
+  const add = useSheet(), [what, setWhat] = useState<Add>('menu'), more = useSheet(), paint = useBoard(), [find, setFind] = useState(false), [quiet, setQuiet] = useState(false), [given, setGiven] = useState<Shared | null>(null), out = useSignOut();
   const open = (w: Add) => { setWhat(w); add.show(); }, plan = tasks.filter(t => !t.late), atDay = path === '/' || path.startsWith('/missions'), choices = (locked ? tasks : []).filter(t => t.status !== 'completed' || t.level === 'none' || t.level === 'self_reported').sort((a, b) => Number(!!b.running_since) - Number(!!a.running_since) || a.priority - b.priority);
-  useEffect(() => { const t = setTimeout(() => setQuiet(true), 1500); return () => clearTimeout(t); }, []); // then the search menu is fetched, so it opens at once
+  useEffect(() => { // once the page has loaded and the phone has nothing else to do, the panels and the search menu are fetched, so they open at once and work offline
+    const go = () => { setQuiet(true); warm(); }, soon = () => 'requestIdleCallback' in window ? requestIdleCallback(go, { timeout: 2000 }) : setTimeout(go, 500); if (document.readyState === 'complete') soon(); else addEventListener('load', soon, { once: true }); return () => removeEventListener('load', soon);
+  }, []);
   useEffect(() => { // from a long press on the app icon of a phone
-    const p = new URLSearchParams(location.search), w = p.get('add'); if (w !== 'prove' && w !== 'slip' && w !== 'task') return;
-    p.delete('add'); history.replaceState(history.state, '', location.pathname + (p.size ? `?${p}` : '')); open(w);
+    const p = new URLSearchParams(location.search), w = p.get('add'); if (w !== 'prove' && w !== 'slip' && w !== 'task' && w !== 'shared') return;
+    p.delete('add'); history.replaceState(history.state, '', location.pathname + (p.size ? `?${p}` : '')); if (w === 'shared') void takeShared().then(g => { setGiven(g); open('prove'); }); else open(w);
   }, []);
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
@@ -48,7 +49,7 @@ export function Shell({ name, board, date, tasks, running, locked, closed, goals
         <div className="ml-auto flex items-center gap-1">{running && !atDay && <RunningPill t={running} compact />}
           <button type="button" className="btn btn-text btn-sm !gap-2.5 whitespace-nowrap" onClick={() => setFind(true)}><Icon name="search" size={18} />Search<Key>Ctrl K</Key></button>
           <More label="Add" trigger={<Icon name="plus" size={22} />} items={adds.map(([w, icon, label]) => ({ icon, label, onSelect: () => open(w) }))} />
-          <More label="Your account" className="ml-1 grid size-9 place-items-center rounded-md border-[1.5px] border-faint font-semibold hover:border-chalk" trigger={name.slice(0, 1).toUpperCase() || 'P'} items={[{ label: 'Settings', icon: 'settings', href: '/settings' }, ...(Object.keys(BOARDS) as Board[]).filter(b => b !== board).map(b => ({ label: `Use the ${BOARDS[b].name.toLowerCase()}`, icon: 'board' as const, onSelect: () => paint(b) })), { label: 'Sign out', icon: 'out', onSelect: () => start(() => leave()) }]} /></div></div>
+          <More label="Your account" className="ml-1 grid size-9 place-items-center rounded-md border-[1.5px] border-faint font-semibold hover:border-chalk" trigger={name.slice(0, 1).toUpperCase() || 'P'} items={[{ label: 'Settings', icon: 'settings', href: '/settings' }, ...(Object.keys(BOARDS) as Board[]).filter(b => b !== board).map(b => ({ label: `Use the ${BOARDS[b].name.toLowerCase()}`, icon: 'board' as const, onSelect: () => paint(b) })), { label: 'Sign out', icon: 'out', onSelect: out }]} /></div></div>
       {!atDay && plan.length > 0 && <Link href="/missions" aria-label="Today’s commitments" className="thin block px-8 pb-1 xl:px-10"><div className="mx-auto max-w-[1160px]"><DayBar tasks={plan} closed={closed} height={7} /></div></Link>}
     </header>
 
@@ -66,11 +67,11 @@ export function Shell({ name, board, date, tasks, running, locked, closed, goals
     <Sheet open={more.open} hide={more.hide} title="More"><nav aria-label="More pages" className="grid gap-1">{PAGES.slice(3).map(([h, l, , icon]) => <Link key={h} href={h} aria-current={here(h)} onClick={more.drop} replace className="flex min-h-13 items-center gap-4 rounded-lg px-2 text-lg font-medium active:bg-raise aria-[current]:font-semibold"><Icon name={icon} size={22} className="text-soft" />{l}</Link>)}
       <button type="button" className="flex min-h-13 items-center gap-4 rounded-lg px-2 text-left text-lg font-medium active:bg-raise" onClick={() => { more.hide(); setFind(true); }}><Icon name="search" size={22} className="text-soft" />Search</button></nav>
       <div className="seg mt-5 border-t border-line pt-5">{(Object.keys(BOARDS) as Board[]).map(b => <button key={b} type="button" aria-pressed={b === board} data-pressed={b === board || undefined} className="flex-1" onClick={() => paint(b)}>{BOARDS[b].name}</button>)}</div>
-      <button type="button" className="btn btn-text mt-3 -ml-2.5" onClick={() => start(() => leave())}><Icon name="out" size={18} />Sign out</button></Sheet>
+      <div className="mt-3 -ml-2.5 flex flex-wrap justify-between gap-2"><SignOut className="btn btn-text"><Icon name="out" size={18} />Sign out</SignOut><Install className="btn btn-text"><Icon name="download" size={18} />Install the app</Install></div></Sheet>
 
     <Sheet open={add.open} hide={add.hide} title={what === 'menu' ? 'Add' : what === 'prove' ? 'Add evidence' : what === 'task' ? (locked ? 'Add an unplanned task' : 'Plan a task') : 'Where did the time go?'}>
       {what === 'menu' ? <div className="grid gap-1.5">{adds.map(([w, icon, label, hint]) => <button key={w} type="button" className="btn !grid w-full grid-cols-[24px_minmax(0,1fr)] !justify-normal gap-x-4 !border-line !px-4 !py-3.5 text-left" onClick={() => setWhat(w)}><Icon name={icon} size={22} className="text-soft" /><span className="text-lg">{label}<span className="block text-sm font-normal text-soft">{hint}</span></span></button>)}</div>
-        : what === 'prove' ? <Prove choices={choices} close={add.hide} /> : what === 'slip' ? <Slip date={date} tasks={tasks} known={known} close={add.hide} />
+        : what === 'prove' ? <Prove key={given ? 'given' : 'own'} given={given} choices={choices} close={() => { setGiven(null); add.hide(); }} /> : what === 'slip' ? <Slip date={date} tasks={tasks} known={known} close={add.hide} />
         : closed ? <p className="text-soft">Today is closed, so nothing can be added to it. <Link href="/missions?date=next" className="link" onClick={add.drop} replace>Plan tomorrow</Link> instead.</p> : <QuickAdd date={date} tasks={tasks} goals={goals} locked={locked} done={add.hide} focus />}
     </Sheet>
     {(quiet || find) && <Palette open={find} close={() => setFind(false)} go={h => { setFind(false); router.push(h); }} add={w => { setFind(false); open(w); }} adds={adds} paint={b => { setFind(false); paint(b); }} board={board} review={locked && !closed} />}

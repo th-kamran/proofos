@@ -118,7 +118,7 @@ test('proving a task also finishes it, but only on a locked, open day', async ()
   await O.savePlan(u, T, { outcomes: ['Both sets done'], commitments: '' }); await O.commitDay(u, T); await O.startTask(u, two); await prove(two, 'now');
   const t = (await O.dayTasks(u, T)).find(t => t.id === two)!; assert.deepEqual([t.status, t.level, t.running_since], ['completed', 'attached', null]);
   assert.equal((await O.dayTasks(u, T)).find(t => t.id === one)!.cue, 'After dinner, at my desk');
-  assert.equal((await Q.dayEntries(u, T)).length, 1); assert.equal((await Q.dayProofs(u, T)).length, 2);
+  assert.equal((await Q.dayEntries(u, T)).length, 0); await q(`update time_entries set started_at = started_at - interval '5 minutes' where user_id = $1`, [u]); assert.equal((await Q.dayEntries(u, T)).length, 1); // a start taken back within a minute is not shown assert.equal((await Q.dayProofs(u, T)).length, 2);
 });
 test('search finds only your own tasks, goals and evidence, and treats % and _ as plain letters', async () => {
   const u = await join('finder', 'letmein', '22'); await O.saveTask(u, T, task({ title: 'Finish 100% of the optics set' })); await O.saveTask(b, T, task({ title: 'Someone else studies optics', priority: 2, is_main: false })).catch(() => {});

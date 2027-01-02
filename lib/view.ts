@@ -3,7 +3,9 @@ import type { Category, EvidenceLevel } from './score.ts';
 import { LEVEL_NAME } from './labels.ts';
 import { LEVELS } from './ops.ts';
 
-export type TaskView = { id: string; date: string; title: string; done_definition: string; category: Category; priority: number; est_minutes: number; scheduled_time: string | null; cue: string; goal_id: string | null; goal: string | null; is_main: boolean; self_report_ok: boolean; late: boolean; carried: number; status: string; level: EvidenceLevel; evidence_count: number; minutes: number; running_since: unknown; timer_forgotten: boolean; notes: string; obstacles: string; repeats: number; back: boolean; revisit_id: string | null };
+export type TaskView = { id: string; date: string; title: string; done_definition: string; category: Category; priority: number; est_minutes: number; scheduled_time: string | null; cue: string; goal_id: string | null; goal: string | null; is_main: boolean; self_report_ok: boolean; late: boolean; carried: number; status: string; level: EvidenceLevel; evidence_count: number; minutes: number; running_since: unknown; timer_forgotten: boolean; notes: string; obstacles: string; repeats: number; back: boolean; revisit_id: string | null;
+  /** Done on this device without a connection, and not on the server yet. */
+  waiting?: boolean };
 export type GoalOption = { id: string; label: string; category: Category };
 export type Proof = { id: string; task_id: string; code: string; kind: string; description: string; status: string; file_id: string | null; url: string | null };
 export const goalPath = (g: Row) => [...g.chain, g.title].join(', then ');

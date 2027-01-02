@@ -6,6 +6,9 @@ A checkbox is a claim. Only submitted evidence counts as proof.
 
 - [How a day works](#how-a-day-works)
 - [The daily score](#the-daily-score)
+- [Reminders](#reminders)
+- [Without a connection](#without-a-connection)
+- [A proof partner](#a-proof-partner)
 - [Share your consistency](#share-your-consistency)
 - [Run it on your computer](#run-it-on-your-computer)
 - [Put it online](#put-it-online)
@@ -13,7 +16,7 @@ A checkbox is a claim. Only submitted evidence counts as proof.
 - [Turn on the AI coach](#turn-on-the-ai-coach)
 - [Plan a goal on a board](#plan-a-goal-on-a-board)
 - [Sign-in with Neon Auth](#sign-in-with-neon-auth)
-- [Passwords and backups](#passwords-and-backups)
+- [Passwords, backups and deleting an account](#passwords-backups-and-deleting-an-account)
 - [Settings the app reads](#settings-the-app-reads)
 - [For developers](#for-developers)
 
@@ -69,6 +72,28 @@ A critical task counts 6, an important one 3 and an optional one 1, so one criti
 - **Victory:** the main task and every critical task have what they need, no important task is left undone, and the score is 70 or more.
 - **Partial victory:** priority work reached at least 30%.
 - **Missed:** anything less.
+
+## Reminders
+
+Turn them on in Settings, or when the Dashboard asks after your first plan. There are at most two a day, at the times you choose, and a third kind for tasks with a start time.
+
+- **Plan the day** stays away once the plan is locked and on days off. From 17:00 on it is about the next day.
+- **Review the day** stays away once the day is closed.
+- **When a task begins** stays away if you started the task already.
+
+Each says something from your records, such as how many tasks are verified. After a week without a visit one last reminder says that they stop. They start again when you come back. Every device you allow shows them. On an iPhone, the app has to be on the Home Screen first. **Send a test now** shows whether your phone lets them through.
+
+## Without a connection
+
+The main pages open from their last copy, and say from when it is. A task you finish, a photo or text you add as proof, a distraction and a note are kept on the phone and sent once there is a connection, even if the app is closed by then. Until then they show as claimed, never as verified. Planning, timers and closing the day need a connection.
+
+In the share menu of an Android phone, **ProofOS** takes photos, files, links and text from other apps as proof. That works once the app is installed.
+
+## A proof partner
+
+In Settings, **Proof partner** makes a private link for up to three people you trust, such as a friend, a parent or a teacher. They need no account. They see the tasks and proof of the last seven days, in the areas you choose, and say that a proof looks right or ask a question. You see that on the Dashboard, and a question also arrives as a reminder if those are on.
+
+They never see scores, notes, reviews, sleep or distractions. What they say does not change the score. The link is shown once, and only a fingerprint of it is stored. You can replace it or take it back at any time.
 
 ## Share your consistency
 
@@ -142,19 +167,27 @@ To decide who gets in, make up a long code and add it to Vercel as `SIGNUP_CODE`
 ### Good to know
 
 - The site runs in Singapore, next to the database. That is set in `vercel.json`. If you pick another Neon region, change it to match, or every page gets slow.
-- Neon's free plan holds 1 GB per project. Phone photos are shrunk to roughly half a megabyte, so that is well over a thousand of them. When it is full, new records cannot be saved, but nothing is deleted.
+- Neon's free plan holds 1 GB of records and 5 GB of files per project. Phone photos are shrunk to roughly half a megabyte. Each person can use 300 MB, add 80 files and make 2,000 changes a day, so one account cannot use up what everyone shares. `SPACE_PER_PERSON_MB` changes the first number. Nothing is ever deleted to make room.
 - The free database sleeps after five minutes without use. The first page after a break takes a little longer.
 - If the build says `DATABASE_URL is not set`, add the variable in Vercel under Settings, Environment Variables, then redeploy.
 - If Vercel blocks a deployment because of the commit author, it is connected to a different GitHub account from the one that made the commit.
 
+- Reminders and the nightly work need [Vercel Queues](https://vercel.com/docs/queues) and [Vercel Schedules](https://vercel.com/docs/schedules). Both are set up in `vercel.json` and free in this size. Nobody outside can start them.
+
 Plan limits change. These were checked in January 2027.
+
+### Keep files outside the database
+
+Photos and files can live in a private bucket of [Neon Object Storage](https://neon.com/docs/storage/overview), or any other storage that speaks the S3 protocol. If the database was created through Vercel, the four `AWS_` settings below are there already. Otherwise, copy them from the Neon console under **Connect**, **Storage**. The app makes the bucket itself and moves older files over, a few each night. It reads every file back before it removes the copy in the database.
+
+Without these settings files stay in the database, and there are no nightly backups.
 
 ## Install it on an Android phone
 
 1. Open your ProofOS address in Chrome and sign in.
-2. Open the menu with the three dots and tap **Add to Home screen**, then **Install**.
+2. Open **Settings**, **Install on this device**. Or open the menu with the three dots and tap **Add to Home screen**, then **Install**.
 
-It opens in its own window like any other app. It needs an internet connection.
+It opens in its own window like any other app.
 
 ## Turn on the AI coach
 
@@ -212,7 +245,7 @@ How it fits together:
 - Codes work for 5 minutes. They come from `auth@mail.myneon.app`, so look in the spam folder too. For many users, set up your own sender in Neon.
 - Confirm your email once in Settings. Then you know that the codes really reach you.
 
-## Passwords and backups
+## Passwords, backups and deleting an account
 
 **Forgotten password.** With Neon Auth, choose **Forgot your password?** on the sign-in page. Without it, this prints a temporary password and signs out every device:
 
@@ -228,7 +261,18 @@ npm run reset-password -- you@example.com
 Remove-Item Env:DATABASE_URL
 ```
 
-**Your own copy.** Settings, **Download my records** gives you every goal, plan, task, review, distraction, evidence record and board in one JSON file. Photos and documents are listed in it but not included. Download it now and then: on the free plan, Neon can only go back six hours.
+**Your own copy.** Settings, **Download my records** gives you every goal, plan, task, review, distraction, evidence record and board in one JSON file. Photos and documents are listed in it but not included.
+
+**Nightly backup.** With a bucket set up, every record is copied there shortly after midnight in Nepal. Daily copies are kept for two weeks, and the first of each month for a year. To bring one back, make a new, empty database, put its connection string into `DATABASE_URL` and the storage settings into `.env.local`, and run:
+
+```powershell
+npm run restore
+npm run restore -- 2027-01-31
+```
+
+The first command lists the days there are, the second reads one back. The copies are in the same Neon project as the records. If you want to be safe from losing the project itself, download your records now and then.
+
+**Deleting an account.** Everyone can do it in Settings, with their password. All records and files go at once. Neon Auth does not let an app delete a sign-in, so its number is kept in the table `leftovers`. Delete those users in the Neon console under **Auth**, **Users**, then empty the table.
 
 ## Settings the app reads
 
@@ -239,6 +283,9 @@ On your computer, put these in `.env.local`. Copy `.env.example` to start. Git i
 | `DATABASE_URL` | Online | Postgres connection string. Without it, records are kept in `.data`. |
 | `SIGNUP_CODE` | To limit who can join | Every new account needs this code. Without it, anyone who has the address can create one. |
 | `NEON_AUTH_BASE_URL` | Reset by email | The Auth URL of your Neon project. Without it, the app keeps the passwords itself. |
+| `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `AWS_REGION` | Files outside the database, and backups | Access to a private bucket. |
+| `STORAGE_BUCKET` | Never | Another name for the bucket. The standard is `proofos`. |
+| `SPACE_PER_PERSON_MB` | To change the limit | Space for photos and files of one person. The standard is 300. |
 | `ANTHROPIC_API_KEY` | AI coach | Claude API key. |
 | `ANTHROPIC_PROFILE` | AI coach on your computer | Uses the `ant auth login` sign-in instead of a key. |
 | `COACH_MODEL` | Never | Another Claude model for the coach. The standard is `claude-opus-5-6`. |
@@ -254,6 +301,7 @@ npm run test:e2e    # builds the app and uses it in Microsoft Edge, as a compute
 npm run smoke -- https://your-app.vercel.app    # checks a running site from the outside
 npm run typecheck
 npm run migrate
+npm run restore     # reads a nightly backup into an empty database
 ```
 
 `npm test` uses throwaway databases in memory and never touches `DATABASE_URL`. To run the database tests on a real server, set `TEST_DATABASE_URL` to an empty database that has the migrations applied. The browser tests use a database in memory and a stand-in for Neon Auth on this computer. They also check every page for accessibility problems on all three boards.
@@ -261,11 +309,12 @@ npm run migrate
 | Folder | Contents |
 | --- | --- |
 | `app` | Pages, server actions (`actions.ts`) and the routes for files, boards and the download |
-| `components` | `ui.tsx` has the block and everything built from it, `planner.tsx` the line that becomes a task, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `year.tsx` the year map, `share.tsx` the pictures for sharing, `shell.tsx` the frame and the search menu |
-| `lib` | The rules. `ops.ts` makes the changes to a record, `plan.ts` everything that makes planning quick, `study.ts` exams and tests from memory, `words.ts` reads a task title, `queries.ts` reads records, `score.ts` scores a day, `insights.ts` finds patterns, `consistency.ts` counts days in a row, `picture.ts` draws the shared pictures, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth |
+| `components` | `ui.tsx` has the block and everything built from it, `planner.tsx` the line that becomes a task, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `year.tsx` the year map, `share.tsx` the pictures for sharing, `shell.tsx` the frame and the search menu, `device.tsx` and `outbox.ts` what a phone does without a connection, `reminders.tsx` and `partners.tsx` their settings |
+| `lib` | The rules. `ops.ts` makes the changes to a record, `plan.ts` everything that makes planning quick, `study.ts` exams and tests from memory, `words.ts` reads a task title, `queries.ts` reads records, `score.ts` scores a day, `insights.ts` finds patterns, `consistency.ts` counts days in a row, `picture.ts` draws the shared pictures, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth, `remind.ts`, `push.ts` and `queue.ts` send reminders, `partner.ts` the private links, `store.ts` keeps files, `limits.ts` what one person may use, `backup.ts` and `daily.ts` the nightly work |
+| `public/sw.js` | The service worker: copies of pages, things kept for later, reminders, and photos shared from other apps |
 | `migrations` | The database schema as numbered SQL files. To change it, add a new file and leave the old ones alone |
-| `scripts` | Migrations, password reset, the smoke check and the board's fonts |
-| `tests` | Scoring, daily work, accounts, Neon Auth and boards |
+| `scripts` | Migrations, password reset, reading back a backup, the smoke check and the board's fonts |
+| `tests` | Scoring, planning, daily work, reminders, private links, files, limits, backups, accounts, Neon Auth and boards |
 | `e2e` | Browser tests |
 
-The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `routines`, `revisits`, `exams`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports` and `goal_plans`. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are kept by Neon Auth, or without it as scrypt hashes. Sign-in attempts are limited, and uploaded files are only served to their owner.
+The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `routines`, `revisits`, `exams`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports`, `goal_plans`, `reminders`, `partners` and `checks`. Errors on the server are kept in `problems` for 30 days, because Vercel forgets its own log after an hour. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are kept by Neon Auth, or without it as scrypt hashes. Sign-in attempts are limited, and uploaded files are only served to their owner.

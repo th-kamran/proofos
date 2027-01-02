@@ -1,7 +1,7 @@
 'use client';
 import { useState, useTransition, type FormEvent } from 'react';
 import Link from 'next/link';
-import { unstable_rethrow, usePathname } from 'next/navigation';
+import { unstable_rethrow, usePathname, useSearchParams } from 'next/navigation';
 import { PasswordField } from '@/components/password.tsx';
 import { enter } from '../actions.ts';
 
@@ -10,8 +10,8 @@ const TITLE: Record<Mode, string> = { in: 'Sign in', up: 'Create your account', 
 /** `code`: new accounts need a code. `mail`: forgotten passwords can be reset by email. */
 type Rules = { code: boolean; mail: boolean };
 export function Enter(rules: Rules) {
-  const up = usePathname() === '/signup', [step, setStep] = useState<Mode>('in'), [email, setEmail] = useState(''), mode = up ? 'up' : step;
-  return <div className="grid w-full max-w-[420px] gap-7">
+  const up = usePathname() === '/signup', [step, setStep] = useState<Mode>('in'), [email, setEmail] = useState(''), mode = up ? 'up' : step, gone = useSearchParams().has('deleted');
+  return <div className="grid w-full max-w-[420px] gap-7">{gone && <p role="status" className="rounded-xl bg-raise px-4 py-3">Your account and everything in it is deleted.</p>}
     <nav aria-label="Your account" className="seg !grid grid-cols-2">{[['/login', 'Sign in', !up], ['/signup', 'Create account', up]].map(([to, name, here]) => <Link key={name as string} href={to as string} prefetch scroll={false} aria-current={here ? 'page' : undefined} className="!min-h-12 !border-faint !text-chalk aria-[current=page]:!border-chalk" onClick={() => setStep('in')}>{name}</Link>)}</nav>
     <Ask key={mode} mode={mode} go={setStep} email={email} setEmail={setEmail} {...rules} />
   </div>;
@@ -28,7 +28,7 @@ function Ask({ mode, go, email, setEmail, code, mail }: Rules & { mode: Mode; go
   const submit = (e: FormEvent<HTMLFormElement>) => { e.preventDefault(); if (!pending) send(mode, new FormData(e.currentTarget)); };
   return <form onSubmit={submit} aria-label={TITLE[mode]} className="grid gap-5">
     {(mode === 'code' || mode === 'reset') && <h2 className="!text-3xl">{TITLE[mode]}</h2>}
-    {up && <p className="-mb-1 text-soft">Other people with an account here cannot see your records.</p>}
+    {up && <p className="-mb-1 text-soft">Other people with an account here cannot see your records. <Link href="/privacy" className="link">What is stored</Link></p>}
     {mode === 'code' && <p className="-mt-2 text-soft">You can set a new password with it. Your records stay as they are.</p>}
     {mode === 'reset' && <p role="status" className="-mt-2 text-soft">{again ? 'A new code' : 'A code'} is on its way to <strong className="font-semibold break-words text-chalk">{email}</strong>. It works for 5 minutes. Look in the spam folder too.</p>}
     {up && <label className="label">Name<input name="name" className="field" required maxLength={60} autoComplete="name" /></label>}

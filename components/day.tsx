@@ -1,12 +1,11 @@
 'use client';
-import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useOptimistic, useRef, useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Dialog as Full } from '@base-ui/react/dialog';
-import { Compose, Repeat } from './compose.tsx';
 import { Form, run, Submit, Sure, toast } from './form.tsx';
 import { Icon } from './icons.tsx';
-import { Sheet, Tip, useAddress } from './overlay.tsx';
-import { Prove } from './prove.tsx';
+import { useKept, type Kept } from './outbox.ts';
+import { Sheet, useAddress } from './overlay.tsx';
+import { Compose, Focus, Prove, Repeat } from './panels.tsx';
 import { Block, blockOf, DayBar, DayLine, Facts } from './ui.tsx';
 import { CATEGORIES, hasProof } from '@/lib/score.ts';
 import { KINDS, PRIORITY, STATUS, stateText } from '@/lib/labels.ts';
@@ -26,17 +25,23 @@ const bare = (t: TaskView) => t.status === 'completed' && !settled(t);
 const byTime = (a: TaskView, b: TaskView) => (a.scheduled_time ?? '99').localeCompare(b.scheduled_time ?? '99') || a.priority - b.priority;
 export const currentOf = (tasks: TaskView[]) => tasks.find(t => t.running_since) ?? tasks.find(t => t.is_main && t.status !== 'completed') ?? tasks.filter(t => t.status !== 'completed').sort((a, b) => a.priority - b.priority || byTime(a, b))[0];
 
+/** What was done without a connection shows as done, but never as proved: the server has not seen it. */
+function withKept(t: TaskView, kept: Kept[]): TaskView {
+  for (const k of kept) { const f = Object.fromEntries(k.fields); if (k.error) continue; if (k.op === 'completeTask' && f.id === t.id) t = { ...t, status: f.undo === '1' ? 'planned' : 'completed', running_since: null, waiting: true }; else if (k.op === 'addEvidence' && f.task_id === t.id) t = { ...t, ...(f.complete === '1' && { status: 'completed', running_since: null }), waiting: true }; }
+  return t;
+}
 /** Holds the tasks of one day. Presses show at once and are corrected if the server disagrees. */
 export function TaskHost({ tasks, proofs = [], goals = [], children, ...flags }: Flags & { tasks: TaskView[]; proofs?: Proof[]; goals?: GoalOption[]; children: ReactNode }) {
-  const [list, bump] = useOptimistic(tasks, (cur, p: Partial<TaskView> & { id: string }) => cur.map(t => t.id === p.id ? { ...t, ...p } : p.running_since ? { ...t, running_since: null } : t)), [, start] = useTransition();
+  const kept = useKept(), now = useMemo(() => kept.length ? tasks.map(t => withKept(t, kept)) : tasks, [tasks, kept]);
+  const [list, bump] = useOptimistic(now, (cur, p: Partial<TaskView> & { id: string }) => cur.map(t => t.id === p.id ? { ...t, ...p } : p.running_since ? { ...t, running_since: null } : t)), [, start] = useTransition();
   const loaded = useRef({ tasks, at: 0 }); if (loaded.current.tasks !== tasks || !loaded.current.at) loaded.current = { tasks, at: Date.now() }; // when the minutes of these tasks were counted
   const at = useAddress('task'), { id, hide, back } = at, view = (at.view ?? 'task') as View, found = list.find(t => t.id === id), last = useRef<TaskView>(undefined);
   if (found) last.current = found; // the panel keeps its content while it slides away
   const show = (task: string, v: View = 'task') => at.show(task, v === 'task' ? undefined : v);
   const act: Host['act'] = (t, what) => start(async () => {
     bump({ id: t.id, ...(t.running_since ? { minutes: t.minutes + (Date.now() - loaded.current.at) / 60_000 } : {}), ...(what === 'start' ? { running_since: Date.now() } : what === 'pause' ? { running_since: null } : what === 'claim' ? { status: 'completed', running_since: null } : { status: 'planned' }) });
-    const ok = await run(what === 'start' ? 'startTask' : what === 'pause' ? 'pauseTask' : 'completeTask', { id: t.id, ...(what === 'undo' && { undo: '1' }) });
-    if (ok && what === 'claim') { navigator.vibrate?.(12); toast(t.self_report_ok || hasProof(t) ? 'Done.' : 'Marked as done. It is a claim until you prove it.', () => act(t, 'undo')); }
+    const ok = await run(what === 'start' ? 'startTask' : what === 'pause' ? 'pauseTask' : 'completeTask', { id: t.id, ...(what === 'undo' && { undo: '1' }), ...(what !== 'start' && what !== 'pause' && { _title: t.title }) });
+    if (ok && what === 'claim' && navigator.onLine) { navigator.vibrate?.(12); toast(t.self_report_ok || hasProof(t) ? 'Done.' : 'Marked as done. It is a claim until you prove it.', () => act(t, 'undo')); }
   });
   const host: Host = { ...flags, tasks: list, proofs, show, act }, t = found ?? last.current, editing = flags.draft && view === 'task' ? 'edit' : view;
   return <Ctx value={host}>{children}
@@ -48,7 +53,10 @@ export function TaskHost({ tasks, proofs = [], goals = [], children, ...flags }:
 }
 
 /* Time */
-const two = (n: number) => String(n).padStart(2, '0'), hms = (s: number) => `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
+/** Whether a task needs something to show for it. */
+export const provable = (t: TaskView) => !t.self_report_ok;
+const two = (n: number) => String(n).padStart(2, '0');
+export const hms = (s: number) => `${Math.floor(s / 3600)}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}`;
 export function useSeconds(minutes: number, running: boolean, every = 1000) {
   const [extra, setExtra] = useState(0);
   useEffect(() => { setExtra(0); if (!running) return; const t0 = Date.now(), i = setInterval(() => setExtra((Date.now() - t0) / 1000), every); return () => clearInterval(i); }, [minutes, running, every]);
@@ -63,7 +71,6 @@ export function LiveBlock({ t, ...rest }: { t: TaskView } & Partial<Parameters<t
 }
 
 /* The task in the panel */
-const provable = (t: TaskView) => !t.self_report_ok;
 function Actions({ t, big }: { t: TaskView; big?: boolean }) {
   const h = useHost(), done = t.status === 'completed', running = !!t.running_since, prove = () => h.show(t.id, 'prove'), now = `btn btn-now ${big ? 'max-sm:w-full !min-h-13 !px-7 !text-lg' : 'flex-1'}`;
   const claim = <button type="button" className={`btn btn-text ${big ? 'max-sm:w-full' : ''}`} onClick={() => h.act(t, 'claim')}>Done, no proof yet</button>, side = big ? 'btn max-sm:flex-1' : 'btn';
@@ -71,14 +78,14 @@ function Actions({ t, big }: { t: TaskView; big?: boolean }) {
   if (!h.open) return null;
   if (done) return <>{settled(t) ? <button type="button" className="btn flex-1" onClick={prove}>Add more proof</button> : <button type="button" className={now} onClick={prove}>Prove it</button>}<button type="button" className="btn btn-text" onClick={() => h.act(t, 'undo')}>Not done after all</button></>;
   const finish = provable(t) ? <button type="button" className={running || !h.live ? now : side} onClick={prove}>Prove it</button> : <button type="button" className={running || !h.live ? now : side} onClick={() => h.act(t, 'claim')}>Done</button>;
-  return running ? <>{finish}<button type="button" className={side} onClick={() => h.act(t, 'pause')}><Icon name="pause" size={18} />Pause</button><Tip text="Only this task on the screen"><button type="button" className={side} onClick={() => h.show(t.id, 'focus')}><Icon name="focus" size={18} />Focus</button></Tip>{provable(t) && claim}</>
+  return running ? <>{finish}<button type="button" className={side} onClick={() => h.act(t, 'pause')}><Icon name="pause" size={18} />Pause</button><button type="button" title="Only this task on the screen" className={side} onClick={() => h.show(t.id, 'focus')}><Icon name="focus" size={18} />Focus</button>{provable(t) && claim}</>
     : <>{h.live && <button type="button" className={now} onClick={() => h.act(t, 'start')}><Icon name="play" size={18} />{t.minutes >= 1 ? 'Continue' : 'Start'}</button>}{finish}{provable(t) && claim}</>;
 }
 function Task({ t }: { t: TaskView }) {
   const h = useHost(), mine = h.proofs.filter(p => p.task_id === t.id), when = [t.scheduled_time, t.cue].filter(Boolean).join(', ');
   const facts: [string, ReactNode][] = [['Time', <Spent key="t" t={t} />], ['When', when], ['Area', CATEGORIES[t.category]], ['Importance', PRIORITY[t.priority]], ['Goal', t.goal], ['Repeats', t.repeats > 0 && weekdaysOf(t.repeats)], ['Moved forward', t.carried > 0 && `${t.carried} ${t.carried === 1 ? 'time' : 'times'}`]];
   return <div className="grid gap-6">
-    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4"><LiveBlock t={t} size={34} className="mt-1" /><div><h3 className="text-2xl leading-[1.05] font-semibold [font-stretch:84%]">{t.title}</h3><p className="mt-2 text-soft">{stateText(t, h.closed)}</p></div></div>
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4"><LiveBlock t={t} size={34} className="mt-1" /><div><h3 className="text-2xl leading-[1.05] font-semibold [font-stretch:84%]">{t.title}</h3><p className="mt-2 text-soft">{t.waiting ? 'Kept on this device. It is sent when you are online.' : stateText(t, h.closed)}</p></div></div>
     {t.done_definition && <p className="text-lg leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p>}
     {t.timer_forgotten && h.open && <p className="rounded-[10px] bg-raise px-4 py-3">A timer ran for more than 5 hours, so it was counted as forgotten. Add the real minutes below.</p>}
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">{facts.filter(f => f[1]).map(([k, v]) => <div key={k} className="contents"><dt className="text-soft">{k}</dt><dd>{v}</dd></div>)}</dl>
@@ -100,7 +107,7 @@ function Again({ t }: { t: TaskView }) {
   return !open ? <button type="button" className="link py-2 text-soft" onClick={() => setOpen(true)}>{t.repeats ? 'Change when it repeats' : 'Repeat this task'}</button>
     : <div className="grid w-full gap-3 rounded-xl bg-raise p-4"><Repeat value={days} onChange={setDays} /><button type="button" className="btn btn-sm justify-self-start" onClick={async () => { if (await run('repeat', { id: t.id, days: String(days) })) setOpen(false); }}>Save</button></div>;
 }
-const Notes = ({ t, done }: { t: TaskView; done: () => void }) => <Form op="saveNotes" values={{ id: t.id }} onDone={done} className="grid gap-5">
+const Notes = ({ t, done }: { t: TaskView; done: () => void }) => <Form op="saveNotes" values={{ id: t.id, _title: t.title }} onDone={done} className="grid gap-5">
   <label className="label">What got in the way<textarea name="obstacles" maxLength={1000} className="field" defaultValue={t.obstacles} placeholder="Phone on the desk, unclear question 14" /></label>
   <label className="label">Notes<textarea name="notes" maxLength={2000} className="field" defaultValue={t.notes} /></label>
   <label className="label">Minutes you worked without the timer<input name="minutes" type="number" inputMode="numeric" min={1} max={600} className="field !w-32" /></label>
@@ -111,36 +118,14 @@ function Remove({ t, done }: { t: TaskView; done: () => void }) {
     <Sure open={ask} close={() => setAsk(false)} op="deleteTask" values={{ id: t.id }} question={`Delete “${t.title}” from this draft?`} yes="Delete task" onDone={done} /></>;
 }
 
-/** Only the running task, for working without looking at anything else. Keeps the screen on. */
-function Focus({ t, hide }: { t: TaskView; hide: () => void }) {
-  const h = useHost(), s = useSeconds(t.minutes, !!t.running_since), over = Math.floor(s / 60) - t.est_minutes;
-  useEffect(() => {
-    let lock: { release: () => Promise<void> } | undefined, gone = false;
-    const hold = () => { if (document.visibilityState === 'visible') (navigator as any).wakeLock?.request('screen').then((l: typeof lock) => { if (gone) l?.release(); else lock = l; }).catch(() => {}); };
-    hold(); document.addEventListener('visibilitychange', hold); return () => { gone = true; document.removeEventListener('visibilitychange', hold); lock?.release().catch(() => {}); };
-  }, []);
-  return <Full.Root open onOpenChange={o => { if (!o) hide(); }}><Full.Portal><Full.Popup className="fixed inset-0 z-[70] flex flex-col overflow-y-auto bg-board px-5 pt-[calc(12px+env(safe-area-inset-top,0px))] pb-[calc(24px+env(safe-area-inset-bottom,0px))] outline-0 sm:px-10">
-    <div className="flex justify-end"><Full.Close className="btn btn-text"><Icon name="close" size={18} />Leave focus</Full.Close></div>
-    <div className="m-auto grid w-full max-w-[860px] justify-items-center gap-7 py-6 text-center">
-      <Full.Title className="max-w-[20ch] text-4xl font-semibold [font-stretch:80%]">{t.title}</Full.Title>
-      {t.done_definition && <p className="max-w-[44ch] text-lg text-soft">Done when: {t.done_definition}</p>}
-      <LiveBlock t={t} size={0} className="!rounded-[4px]" style={{ width: 'min(100%, 460px)', height: 'clamp(88px, 20dvh, 190px)' }} />
-      <p role="timer" aria-label={`${Math.floor(s / 60)} minutes worked`} className="text-6xl font-light [font-stretch:84%]">{hms(s)}</p>
-      <p className="-mt-4 text-soft">{over > 0 ? `${mins(over)} over the ${mins(t.est_minutes)} you planned` : `of ${mins(t.est_minutes)}`}</p>
-      <div className="mt-2 flex flex-wrap justify-center gap-2.5"><button type="button" className="btn btn-now !min-h-13 !px-8 !text-lg" onClick={() => provable(t) ? h.show(t.id, 'prove') : (h.act(t, 'claim'), hide())}>{provable(t) ? 'Prove it' : 'Done'}</button>
-        <button type="button" className="btn !min-h-13 !px-6" onClick={() => h.act(t, t.running_since ? 'pause' : 'start')}><Icon name={t.running_since ? 'pause' : 'play'} size={18} />{t.running_since ? 'Pause' : 'Continue'}</button></div>
-    </div>
-  </Full.Popup></Full.Portal></Full.Root>;
-}
-
 /* Lists */
 export function Row({ t, line, end }: { t: TaskView; line?: ReactNode; end?: ReactNode }) {
   const h = useHost(), when = t.scheduled_time ?? t.cue;
   return <li className="flex items-start gap-1"><button type="button" className="row-hit grid min-w-0 flex-1 grid-cols-[18px_minmax(0,1fr)] gap-x-4 rounded-md py-3.5 text-left" onClick={() => h.show(t.id)}>
-    <LiveBlock t={t} className="mt-[3px]" /><span className="grid gap-0.5"><strong className="text-[17px] leading-snug font-semibold">{t.title}</strong>{line ?? <Facts items={[t.is_main && 'Main task', when, CATEGORIES[t.category], <Spent key="s" t={t} />]} />}</span></button>{end && <span className="flex-none py-1.5">{end}</span>}</li>;
+    <LiveBlock t={t} className="mt-[3px]" /><span className="grid gap-0.5"><strong className="text-[17px] leading-snug font-semibold">{t.title}</strong>{t.waiting ? <span className="text-sm text-soft">Kept on this device, not sent yet</span> : line ?? <Facts items={[t.is_main && 'Main task', when, CATEGORIES[t.category], <Spent key="s" t={t} />]} />}</span></button>{end && <span className="flex-none py-1.5">{end}</span>}</li>;
 }
-const StartButton = ({ t }: { t: TaskView }) => { const h = useHost(); return h.live ? <Tip text={t.minutes >= 1 ? 'Continue' : 'Start'}><button type="button" className="icon-btn" aria-label={`${t.minutes >= 1 ? 'Continue' : 'Start'}: ${t.title}`} onClick={() => h.act(t, 'start')}><Icon name="play" /></button></Tip> : null; };
-const ProveNow = ({ t }: { t: TaskView }) => { const h = useHost(); return h.open ? <button type="button" className="btn btn-sm mt-1" onClick={() => h.show(t.id, 'prove')}>Prove it</button> : null; };
+const StartButton = ({ t }: { t: TaskView }) => { const h = useHost(); return h.live ? <button type="button" title={t.minutes >= 1 ? 'Continue' : 'Start'} className="icon-btn" aria-label={`${t.minutes >= 1 ? 'Continue' : 'Start'}: ${t.title}`} onClick={() => h.act(t, 'start')}><Icon name="play" /></button> : null; };
+const ProveNow = ({ t }: { t: TaskView }) => { const h = useHost(); return h.open && !t.waiting ? <button type="button" className="btn btn-sm mt-1" onClick={() => h.show(t.id, 'prove')}>Prove it</button> : null; };
 /** The next step, on the one row it belongs to. */
 const Step = ({ t }: { t: TaskView }) => { const h = useHost(); return !h.live ? <ProveNow t={t} /> : t.running_since ? <button type="button" className="btn btn-now btn-sm mt-1" onClick={() => provable(t) ? h.show(t.id, 'prove') : h.act(t, 'claim')}>{provable(t) ? 'Prove it' : 'Done'}</button>
   : <button type="button" className="btn btn-now btn-sm mt-1" onClick={() => h.act(t, 'start')}>{t.minutes >= 1 ? 'Continue' : 'Start'}</button>; };

@@ -4,7 +4,8 @@ import { currentUser } from '@/lib/session.ts';
 import { today } from '@/lib/dates.ts';
 
 const SOURCES = Object.entries({
-  ...Object.fromEntries(['goals', 'goal_updates', 'exams', 'days', 'tasks', 'routines', 'revisits', 'time_entries', 'evidence', 'distractions', 'coach_reports', 'goal_plans', 'plan_library'].map(t => [t, `select * from ${t} where user_id = $1`])),
+  ...Object.fromEntries(['goals', 'goal_updates', 'exams', 'days', 'tasks', 'routines', 'revisits', 'time_entries', 'evidence', 'distractions', 'coach_reports', 'goal_plans', 'plan_library', 'reminders', 'checks'].map(t => [t, `select * from ${t} where user_id = $1`])),
+  partners: 'select id, name, files, areas, created_at, seen_at from partners where user_id = $1',
   files: 'select id, name, mime, size, sha256, created_at from files where user_id = $1',
   plan_files: 'select goal_id, id, mime, size, created_at from plan_files where user_id = $1',
 });
