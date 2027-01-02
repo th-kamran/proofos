@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { expect, join, planToday, sheet, test } from './help.ts';
+import { expect, join, planToday, sheet, test, TODAY } from './help.ts';
 
 /** Stands in for the share menu of a phone, and keeps the files it is given. Like the real one, it only opens right after a tap. */
 const menu = (page: Page) => page.addInitScript(() => {
@@ -14,11 +14,11 @@ async function send(page: Page) {
 }
 
 test('the first page is a dashboard with real numbers, from the first visit on', async ({ page }) => {
-  await join(page, 'board'); await expect(page).toHaveTitle('Dashboard | ProofOS'); await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^\w+day \d{1,2} \w+$/); await expect(page.getByText(/^Day \d+ of 36[56]$/)).toBeVisible();
-  for (const name of ['No plan for today', 'Last 7 days', 'Consistency', 'Goals']) await expect(page.getByRole('heading', { name })).toBeVisible();
-  await expect(page.getByText('0 of 0', { exact: true })).toBeVisible(); await expect(page.getByText('0 days in a row')).toBeVisible(); await expect(page.getByText(/Proof is\./)).toHaveCount(0); // numbers, no slogans
+  await join(page, 'board'); await page.goto(TODAY); await expect(page).toHaveTitle('Dashboard | ProofOS'); await expect(page.getByRole('heading', { level: 1 })).toHaveText(/^\w+day \d{1,2} \w+$/); await expect(page.getByText(/^Day \d+ of 36[56]$/)).toBeVisible();
+  for (const name of ['What will you finish today?', 'Last 7 days', 'Consistency', 'Goals']) await expect(page.getByRole('heading', { name })).toBeVisible();
+  await expect(page.getByText('Nothing recorded yet.')).toBeVisible(); await expect(page.getByText('0 days in a row')).toBeVisible(); await expect(page.getByText(/Proof is\./)).toHaveCount(0); // numbers, no slogans
   await page.getByRole('button', { name: 'Add my 2027 objectives' }).click(); await expect(page.getByRole('link', { name: /^Reach the top 10 academically/ })).toContainText('224 to 10');
-  await planToday(page, [['Learn ten formulas', 'Ten written from memory']]); await page.goto('/'); await expect(page.getByRole('heading', { name: 'Learn ten formulas' })).toBeVisible(); await expect(page.getByText('0 of 1 verified')).toBeVisible();
+  await planToday(page, ['Write ten formulas from memory']); await page.goto('/'); await expect(page.getByRole('heading', { name: 'Write ten formulas from memory' })).toBeVisible(); await expect(page.getByText('0 of 1 verified')).toBeVisible();
   await page.getByRole('button', { name: 'Start', exact: true }).first().click(); await expect(page.getByRole('timer')).toHaveText(/^0:00:\d\d$/);
 });
 
@@ -29,7 +29,7 @@ test('the year, the month and the day can be shared as pictures', async ({ page 
   await pick('Post').click(); expect((await send(page)).shape).toBe('1080x1350'); await pick('Month').click(); expect((await send(page)).name).toMatch(/^month-\d{4}-\d\d\.png$/);
   await sheet(page).getByLabel('Your own line').fill('Road to the top 10'); await expect(sheet(page).getByRole('button', { name: /^Save/ })).not.toHaveAttribute('aria-disabled', 'true');
   const [file] = await Promise.all([page.waitForEvent('download'), sheet(page).getByRole('button', { name: /^Save/ }).click()]); expect(file.suggestedFilename()).toMatch(/^month-.*\.png$/);
-  await planToday(page, [['A private name', 'Nobody else should read this']]); await page.goto('/'); await open(); await pick('Day').click(); await expect(sheet(page).getByLabel('Show the names of the tasks')).not.toBeChecked();
+  await planToday(page, ['Write a private name']); await page.goto('/'); await open(); await pick('Day').click(); await expect(sheet(page).getByLabel('Show the names of the tasks')).not.toBeChecked();
   const quiet = await send(page); expect(quiet.name).toMatch(/^day-/); await sheet(page).getByLabel('Show the names of the tasks').check(); expect((await send(page)).size).not.toBe(quiet.size); // names only appear when they are asked for
   await pick('Year').click(); await expect(sheet(page).getByLabel('Your own line')).toHaveValue('Road to the top 10'); // remembered on this device
 });

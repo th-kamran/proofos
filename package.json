@@ -26,6 +26,7 @@
     "@neon/auth": "^0.10.1",
     "@vercel/functions": "^4.0.10",
     "cmdk": "^1.1.1",
+    "nepali-date-converter": "^3.4.2",
     "next": "^16.5.3",
     "pg": "^8.23.1",
     "react": "^19.3.1",

@@ -1,8 +1,8 @@
 // Draws the pictures for sharing: the year, a month or a day, as one image in the size of an Instagram story or post.
 import type { State } from './labels.ts';
 
-/** `none`: a day without a plan. `ahead`: a day still to come. */
-export type Mark = 'victory' | 'partial' | 'missed' | 'open' | 'none' | 'ahead';
+/** `rest`: a day off that was declared. `none`: a day without a plan. `ahead`: a day still to come. */
+export type Mark = 'victory' | 'partial' | 'missed' | 'open' | 'rest' | 'none' | 'ahead';
 export type Figure = { value: string; label: string };
 type Grid = { title: string; marks: Mark[]; lead: number; now: number; figures: Figure[] }; // `lead`: empty places before the first day, so weekdays line up
 export type Picture = ({ kind: 'year' } & Grid) | ({ kind: 'month' } & Grid) | { kind: 'day'; title: string; tasks: { text: string; weight: number; state: State; fill: number }[]; figures: Figure[] };
@@ -35,18 +35,19 @@ export function paint(ctx: CanvasRenderingContext2D, pic: Picture, size: Size, l
     const x = Math.round(left), y = Math.round(high), w = Math.round(left + wide) - x, h = Math.round(high + tall) - y, thick = Math.max(3, Math.min(7, Math.round(Math.min(w, h) / 17))), inside = (part = 1) => chalk(x + thick / 2, y + thick / 2, w - thick, h - thick, part);
     if (s === 'ahead') { ctx.fillStyle = look.raise; ctx.fillRect(x, y, w, h); }
     else if (s === 'none') { ctx.fillStyle = look.faint; ctx.beginPath(); ctx.arc(x + w / 2, y + h / 2, Math.max(3.5, Math.min(w, h) / 13), 0, 7); ctx.fill(); }
+    else if (s === 'rest') { ctx.fillStyle = look.faint; ctx.fillRect(x + Math.round(w * .24), y + Math.round(h / 2 - thick / 2), Math.round(w * .52), thick); }
     else if (s === 'victory' || s === 'verified') { ctx.fillStyle = look.chalk; ctx.fillRect(x, y, w, h); }
     else if (s === 'partial' || s === 'completed') { inside(); frame(x, y, w, h, look.chalk, thick); }
     else if (s === 'missed') { ctx.save(); ctx.beginPath(); ctx.rect(x, y, w, h); ctx.clip(); ctx.strokeStyle = look.faint; ctx.lineWidth = thick * .8; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + w, y + h); ctx.stroke(); ctx.restore(); frame(x, y, w, h, look.line, thick); }
     else { if (fill > .02) inside(Math.min(1, fill)); frame(x, y, w, h, s === 'planned' ? look.faint : look.chalk, thick); }
-    if (!note || s === 'none') return;
+    if (!note || s === 'none' || s === 'rest') return;
     if (s === 'partial' || s === 'missed') { ctx.fillStyle = look.board; ctx.fillRect(x + thick, y + thick, 50, 42); }
     write(note, x + 15, y + 39, 31, { weight: 600, color: s === 'victory' ? look.board : s === 'ahead' || s === 'missed' ? look.faint : look.chalk });
   };
 
   /* The same three columns carry the map above and the figures below. */
   const gap = 5, wide = 18, cell = (ROOM - 18 * gap - 2 * wide) / 21, third = 7 * cell + 6 * gap, column = (i: number) => SIDE + i * (third + wide);
-  const legend: [string, Mark | State][] = pic.kind === 'day' ? [['Verified', 'verified'], ['Claimed', 'completed'], ['Not done', 'planned']] : ([['Victory', 'victory'], ['Partial', 'partial'], ['Missed', 'missed'], ['No plan', 'none']] as [string, Mark][]).filter(l => pic.marks.includes(l[1]));
+  const legend: [string, Mark | State][] = pic.kind === 'day' ? [['Verified', 'verified'], ['Claimed', 'completed'], ['Not done', 'planned']] : ([['Victory', 'victory'], ['Partial', 'partial'], ['Missed', 'missed'], ['Day off', 'rest'], ['No plan', 'none']] as [string, Mark][]).filter(l => pic.marks.includes(l[1]));
   const head = (() => { face(200, 700, true); const px = Math.min(pic.kind === 'year' ? 262 : 226, 200 * ROOM / ctx.measureText(pic.title).width); return { px, high: px * .72, low: /[gjpqy]/.test(pic.title) ? px * .17 : 0 }; })();
   const rows = pic.kind === 'year' ? Math.ceil((pic.lead + pic.marks.length) / 21) : pic.kind === 'month' ? Math.ceil((pic.lead + pic.marks.length) / 7) : 0, big = (ROOM - 6 * 12) / 7;
   const labels = pic.figures.map(f => wrap(f.label, 31, third - 8)), deep = Math.max(0, ...labels.map(l => l.length));

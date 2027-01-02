@@ -28,7 +28,7 @@ export function computeScore(all: ScoreTask[], sleep: number | null, weights: We
   const timed = done.filter(t => t.minutes >= 1);
   const upkeep = cat(['health', 'discipline']);
   const raw: [keyof Weights, number | null, string][] = [
-    ['priority', weigh(tasks), `${count(tasks)}. P0 counts 6, P1 counts 3, P2 counts 1.`],
+    ['priority', weigh(tasks), `${count(tasks)}. Critical counts 6, important 3, optional 1.`],
     ['academics', weigh(cat(['academics'])), cat(['academics']).length ? count(cat(['academics'])) + '.' : 'No academic tasks planned, so its weight moves to the others.'],
     ['business', weigh(cat(['business'])), cat(['business']).length ? count(cat(['business'])) + '.' : 'No business tasks planned, so its weight moves to the others.'],
     ['maintenance', weigh(upkeep, sleep == null ? [] : [[3, sleep >= 7 ? 1 : sleep >= 6 ? 0.5 : 0]]), [upkeep.length ? count(upkeep) + '.' : '', sleep == null ? 'Sleep not recorded.' : `Slept ${sleep} h (7 h or more earns full credit, under 6 h earns none).`].join(' ').trim()],
@@ -45,7 +45,7 @@ export function computeScore(all: ScoreTask[], sleep: number | null, weights: We
   const priority = components[0].score ?? 0;
   const reasons: string[] = [];
   let outcome: Outcome;
-  if (vital.length && !open.length && total >= 70) { outcome = 'victory'; reasons.push('The main mission and every P0 task are done with the evidence they needed, and no important task was left undone.'); }
+  if (vital.length && !open.length && total >= 70) { outcome = 'victory'; reasons.push('The main task and every critical task are done with the evidence they needed, and no important task was left undone.'); }
   else {
     for (const t of open) reasons.push(t.status === 'completed' ? `“${t.title}” is claimed but has no evidence.` : `“${t.title}” was not completed.`);
     if (!open.length) reasons.push(`Important work is done, but the score of ${total} is under the 70 a victory needs.`);

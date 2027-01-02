@@ -33,8 +33,8 @@ test('the account: wrong password, a code by email, a new password, other device
 });
 
 test('everything is in reach of the keyboard, and closes the way people expect', async ({ page, isMobile }) => {
-  await join(page, 'keys'); await planToday(page, [['Learn twenty new words', 'Twenty words used in sentences']]); await page.goto('/');
-  await page.keyboard.press('Control+k'); const menu = page.getByRole('dialog', { name: 'Search or do anything' }); await expect(menu).toBeVisible(); await page.keyboard.type('twenty'); await expect(menu.getByText('Learn twenty new words')).toBeVisible(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/missions\?date=.*task=/); await expect(sheet(page).getByText('Twenty words used in sentences')).toBeVisible();
+  await join(page, 'keys'); await planToday(page, ['Learn twenty new words']); await page.goto('/');
+  await page.keyboard.press('Control+k'); const menu = page.getByRole('dialog', { name: 'Search or do anything' }); await expect(menu).toBeVisible(); await page.keyboard.type('twenty'); await expect(menu.getByText('Learn twenty new words')).toBeVisible(); await page.keyboard.press('Enter'); await expect(page).toHaveURL(/missions\?date=.*task=/); await expect(sheet(page).getByRole('heading', { name: 'Learn twenty new words' })).toBeVisible();
   await page.keyboard.press('Escape'); await expect(sheet(page)).toBeHidden(); await page.keyboard.press('d'); await expect(sheet(page).getByRole('heading', { name: 'Where did the time go?' })).toBeVisible(); await page.keyboard.press('Escape'); await expect(sheet(page)).toBeHidden();
   await page.keyboard.press('Control+k'); await page.keyboard.type('light'); await page.keyboard.press('Enter'); await expect(page.locator('html')).toHaveAttribute('data-board', 'white'); await page.reload(); await expect(page.locator('html')).toHaveAttribute('data-board', 'white');
   await page.goto('/?add=slip'); await expect(sheet(page).getByRole('heading', { name: 'Where did the time go?' })).toBeVisible(); await expect(page).toHaveURL('/');

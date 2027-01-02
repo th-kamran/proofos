@@ -14,7 +14,7 @@ let n = 0;
 export const newEmail = (name: string) => `${name}-${process.pid}-${++n}@example.test`;
 /** New accounts are limited per address, so every test person has an address of their own. */
 export const elsewhere = (page: Page) => page.setExtraHTTPHeaders({ 'x-forwarded-for': `10.${process.pid % 250}.${Math.floor(++n / 250)}.${n % 250}` });
-/** Creates a new account through the sign-up page and lands on the Overview. */
+/** Creates a new account through the sign-up page and lands on the dashboard. */
 export async function join(page: Page, name: string, person = 'Kamran Test') {
   const email = newEmail(name); await elsewhere(page); await page.goto('/signup'); await signUp(page, email, person); await expect(page).toHaveURL('/');
   return email;
@@ -22,20 +22,15 @@ export async function join(page: Page, name: string, person = 'Kamran Test') {
 export async function signUp(page: Page, email: string, person = 'Kamran Test', password = PASSWORD) {
   await page.getByLabel('Name', { exact: true }).fill(person); await page.getByLabel('Email').fill(email); await page.getByLabel('Password', { exact: true }).fill(password); await page.getByRole('button', { name: 'Create account' }).click();
 }
-/** Plans today with tasks written as [title, done when], locks it, and ends on the Missions page. */
-export async function planToday(page: Page, tasks: [string, string][]) {
-  await page.goto('/missions'); await page.getByLabel('Outcome 1').fill('Something real is finished'); await page.getByLabel('Outcome 1').blur(); await expect(page.getByText('Saved.')).toBeVisible();
-  for (const [i, [title, done]] of tasks.entries()) {
-    if (i) await page.getByRole('button', { name: 'Add another task' }).click();
-    await page.getByLabel('Task', { exact: true }).fill(title); await page.getByLabel('Done when').fill(done); await page.getByRole('button', { name: 'Add to the plan' }).click();
-    await expect(row(page, `Done when: ${done}`)).toBeVisible();
-  }
-  await lock(page);
-}
-export async function lock(page: Page) {
-  const done = page.getByRole('button', { name: 'Done adding' }); if (await done.isVisible()) await done.click(); // on a phone the form covers the bar with the lock button
-  await page.getByRole('button', { name: 'Lock the plan' }).click(); await page.getByRole('alertdialog').getByRole('button', { name: 'Lock the plan' }).click(); await expect(page.getByText(/Plan locked at \d\d:\d\d/)).toBeVisible();
-}
+/** The dashboard as it is during the day. In the evening it asks about tomorrow instead. */
+export const TODAY = '/?plan=today';
+export const box = (page: Page) => page.getByLabel('Task', { exact: true });
+export const plan = (page: Page) => page.getByRole('list', { name: 'The plan' });
+/** Writes one line and waits until the task is saved: only then it can be removed again. */
+export async function write(page: Page, line: string, title = line) { await box(page).fill(line); await box(page).press('Enter'); await expect(plan(page).getByRole('button', { name: `Remove ${title}` })).toBeVisible(); }
+/** Plans today, one line for each task, locks it, and ends on the Missions page. */
+export async function planToday(page: Page, tasks: string[]) { await page.goto('/missions'); for (const t of tasks) await write(page, t); await lock(page); }
+export async function lock(page: Page) { await page.getByRole('button', { name: 'Lock the plan' }).click(); await expect(page.getByText(/^0 of \d+ verified/)).toBeVisible(); }
 /** A small photo that differs every time, because the same file cannot prove two things. */
 export const photo = (seed: number) => { const head = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'); return { name: `page-${seed}.png`, mimeType: 'image/png', buffer: Buffer.concat([head, Buffer.from(String(seed))]) }; };
 export const sheet = (page: Page) => page.getByRole('dialog');

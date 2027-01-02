@@ -12,7 +12,7 @@ export function lastSeven(r: Report, now: string) {
   const score = mean(closed.map(d => d.score!)), before = mean(range(shift(now, -13), shift(now, -7)).map(d => on.get(d)?.score).filter(s => s != null)), nights = days.filter(d => d.sleep != null), rest = mean(nights.map(d => d.sleep!)), worked = sum(days.map(d => d.minutes)), lost = sum(days.map(d => d.lost));
   const most = (l: [string, number][]) => { const m = new Map<string, number>(); for (const [k, n] of l) m.set(k, (m.get(k) ?? 0) + n); return [...m].sort((a, b) => b[1] - a[1])[0]; }, week = days[0].date;
   const area = most(r.tasks.filter(t => t.date >= week).map(t => [CATEGORIES[t.category as keyof typeof CATEGORIES], t.minutes])), leak = most(slips.filter(d => d.date >= week).map(d => [d.what, d.minutes]));
-  return { days, now, lines: {
+  return { days, now, empty: !worked && !lost && !nights.length && !days.some(d => d.proven + d.claimed + d.open), lines: {
     kept: { value: `${done} of ${all}`, label: all ? `kept, ${proven} with proof` : 'commitments kept' },
     score: { value: score == null ? 'None' : String(Math.round(score)), label: score == null ? 'No day is closed yet' : `average score${before == null ? '' : `, ${Math.round(before)} the week before`}` },
     time: { value: mins(worked), label: worked && area?.[1] ? `of work, mostly ${area[0].toLowerCase()}` : 'of work recorded' },

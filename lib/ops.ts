@@ -6,24 +6,28 @@ import { UserError } from './errors.ts';
 import { isDay, shift, today } from './dates.ts';
 import { computeScore, DEFAULT_WEIGHTS, type ScoreTask, type Weights } from './score.ts';
 import { IMAGE, MAX_FILE, sniff } from './files.ts';
+import { LIMITS } from './labels.ts';
 import { checkLink, parseLink } from './linkcheck.ts';
+import { moveRevisit } from './revisits.ts';
+import { isVague } from './words.ts';
 
-const text = (max: number, min = 0, msg?: string) => z.string().trim().min(min, msg).max(max, `Keep this under ${max} characters.`);
-const Id = z.uuid('That item could not be found.');
-const OptId = z.preprocess(v => v || null, Id.nullable());
-const Cat = z.enum(['academics', 'business', 'health', 'discipline'], 'Choose an area.');
-const Day = z.custom<string>(isDay, 'Choose a valid date.');
+export const text = (max: number, min = 0, msg?: string) => z.string().trim().min(min, msg).max(max, `Keep this under ${max} characters.`);
+export const Id = z.uuid('That item could not be found.');
+export const OptId = z.preprocess(v => v || null, Id.nullable());
+export const Cat = z.enum(['academics', 'business', 'health', 'discipline'], 'Choose an area.');
+export const Day = z.custom<string>(isDay, 'Choose a valid date.');
 const Flag = z.preprocess(v => v === true || v === 'on' || v === 'true', z.boolean());
 const Num = (min: number, max: number, msg: string) => z.coerce.number(msg).min(min, msg).max(max, msg);
 const OptNum = z.preprocess(v => v === '' || v == null ? null : v, z.coerce.number('Enter a number.').nullable());
 
-export const LIMITS = [2, 3, 3]; // how many P0, P1 and P2 tasks one day can hold
+export { LIMITS };
 export const weightsOf = (settings: Row): Weights => ({ ...DEFAULT_WEIGHTS, ...settings?.weights });
 export const capacityOf = (settings: Row): number => settings?.capacity ?? 360;
 
-export const TASKS = `select t.*, coalesce(e.level, 'none') as level, coalesce(e.n, 0)::int as evidence_count,
+export const TASKS = `select t.*, coalesce(ro.days, 0) as repeats, exists (select 1 from revisits rv where rv.user_id = t.user_id and rv.task_id = t.id and rv.ended_at is null) as back, coalesce(e.level, 'none') as level, coalesce(e.n, 0)::int as evidence_count,
     coalesce(m.minutes, 0)::float8 as minutes, coalesce(m.forgotten, false) as timer_forgotten, r.started_at as running_since
   from tasks t
+  left join routines ro on ro.user_id = t.user_id and ro.id = t.routine_id and ro.ended_at is null
   left join lateral (select count(*) as n, case max(case status when 'independently_verifiable' then 3 when 'attached' then 2 else 1 end) when 3 then 'independently_verifiable' when 2 then 'attached' when 1 then 'self_reported' end as level
     from evidence where user_id = t.user_id and task_id = t.id and not after_close) e on true
   left join lateral (select sum(case when auto_stopped then 0 when manual_minutes is not null then manual_minutes else extract(epoch from coalesce(ended_at, now()) - started_at) / 60 end) as minutes, bool_or(auto_stopped) as forgotten from time_entries where user_id = t.user_id and task_id = t.id) m on true
@@ -31,7 +35,7 @@ export const TASKS = `select t.*, coalesce(e.level, 'none') as level, coalesce(e
 const ORDER = ' order by t.is_main desc, t.priority, t.scheduled_time nulls last, t.created_at';
 export const dayTasks = (uid: string, date: string, run: Q = q) => run(`${TASKS} where t.user_id = $1 and t.date = $2 and t.drop_reason is null${ORDER}`, [uid, date]);
 
-async function lockDay(t: Q, uid: string, date: string) {
+export async function lockDay(t: Q, uid: string, date: string) {
   await t('insert into days (user_id, date) values ($1, $2) on conflict do nothing', [uid, date]);
   return (await t('select * from days where user_id = $1 and date = $2 for update', [uid, date]))[0];
 }
@@ -46,24 +50,28 @@ async function openTask(t: Q, uid: string, id: unknown) {
 
 /* Planning */
 const TaskInput = z.object({
-  title: text(140, 4, 'Name the task.'), done_definition: text(600, 12, 'Say exactly what finished looks like, for example “20 numericals solved and mistakes listed”.'),
+  title: text(140, 3, 'Name the task.'), done_definition: text(600).optional().default(''),
   category: Cat, priority: Num(0, 2, 'Choose a priority.'), est_minutes: Num(5, 600, 'Estimate between 5 and 600 minutes.').pipe(z.number().int()),
   scheduled_time: z.preprocess(v => v || null, z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Enter a valid time.').nullable()),
   cue: text(120).optional().default(''), goal_id: OptId, is_main: Flag, self_report_ok: Flag,
-}).refine(t => t.done_definition.toLowerCase() !== t.title.toLowerCase(), 'The definition of done has to say more than the title.');
+  routine_id: OptId.optional(), revisit_id: OptId.optional(),
+});
 
 export async function saveTask(uid: string, date: unknown, input: unknown, id?: unknown) {
   const d = Day.parse(date), v = TaskInput.parse(input), now = today();
   if (d < now || d > shift(now, 7)) throw new UserError('Tasks can be planned for today or the next seven days.');
   // Academic and business work must be provable. Hygiene and similar routines can honestly be self-reported.
   if (v.category === 'academics' || v.category === 'business') v.self_report_ok = false;
+  if (v.done_definition.toLowerCase() === v.title.toLowerCase()) v.done_definition = '';
+  if (!v.done_definition && isVague(v.title, v.category)) throw new UserError(`“${v.title}” is hard to prove. Say what will be finished, for example “10 problems solved”.`);
   return tx(async t => {
     const day = await lockDay(t, uid, d);
     if (day.closed_at) throw new UserError('This day is closed, so its record cannot be changed.');
     if (id && day.committed_at) throw new UserError('The plan is locked. Finish this task or leave it unfinished; it cannot be reworded.');
+    if (day.rest) await t('update days set rest = null where user_id = $1 and date = $2', [uid, d]); // planning something ends the day off
     if (v.goal_id && !(await t('select 1 from goals where user_id = $1 and id = $2', [uid, v.goal_id])).length) throw new UserError('That goal could not be found.');
     const [{ n }] = await t('select count(*)::int as n from tasks where user_id = $1 and date = $2 and priority = $3 and drop_reason is null and id is distinct from $4', [uid, d, v.priority, id ?? null]);
-    if (n >= LIMITS[v.priority]) throw new UserError(`You already have ${n} P${v.priority} tasks, the limit for one day. Lower the priority of something or leave it out.`);
+    if (n >= LIMITS[v.priority]) throw new UserError(`You already have ${n} ${['critical', 'important', 'optional'][v.priority]} tasks, the limit for one day. Lower the importance of something or leave it out.`);
     const late = !!day.committed_at;
     if (late) v.is_main = false;
     if (v.is_main) await t('update tasks set is_main = false where user_id = $1 and date = $2', [uid, d]);
@@ -73,7 +81,7 @@ export async function saveTask(uid: string, date: unknown, input: unknown, id?: 
       if (!r.length) throw new UserError('That task could not be found.');
       return r[0].id as string;
     }
-    return (await t(`insert into tasks (user_id, date, late, title, done_definition, category, priority, est_minutes, scheduled_time, goal_id, is_main, self_report_ok, cue) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) returning id`, [uid, d, late, ...vals]))[0].id as string;
+    return (await t(`insert into tasks (user_id, date, late, title, done_definition, category, priority, est_minutes, scheduled_time, goal_id, is_main, self_report_ok, cue, routine_id, revisit_id) values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) returning id`, [uid, d, late, ...vals, v.routine_id ?? null, v.revisit_id ?? null]))[0].id as string;
   });
 }
 export const deleteTask = (uid: string, id: unknown) => tx(async t => {
@@ -82,8 +90,8 @@ export const deleteTask = (uid: string, id: unknown) => tx(async t => {
   await t('delete from tasks where user_id = $1 and id = $2', [uid, task.id]);
 });
 /** A new copy of an earlier task. A goal that has been closed since then is left out. */
-const copyTo = (uid: string, date: string, old: Record<string, unknown>) => saveTask(uid, date, { ...old, is_main: false, goal_id: old.goal_status === 'active' ? old.goal_id : null });
-const EARLIER = `select t.*, d.closed_at, g.status as goal_status from tasks t join days d on d.user_id = t.user_id and d.date = t.date left join goals g on g.id = t.goal_id where t.user_id = $1 and t.id = $2`;
+export const copyTo = (uid: string, date: string, old: Record<string, unknown>) => saveTask(uid, date, { ...old, is_main: false, goal_id: old.goal_status === 'active' ? old.goal_id : null });
+export const EARLIER = `select t.*, d.closed_at, g.status as goal_status from tasks t join days d on d.user_id = t.user_id and d.date = t.date left join goals g on g.id = t.goal_id where t.user_id = $1 and t.id = $2`;
 /** Plans an earlier task again, for routines and work that comes back every day. */
 export async function repeatTask(uid: string, id: unknown, date: unknown) {
   const d = Day.parse(date), [old] = await q(EARLIER, [uid, Id.parse(id)]);
@@ -99,8 +107,8 @@ export async function carryTask(uid: string, id: unknown, date: unknown) {
   await q('update tasks set origin_id = $3, carried = $4 where user_id = $1 and id = $2', [uid, next, old.id, old.carried + 1]);
 }
 /** Lets go of an unfinished task for good. The day it was missed keeps its record. */
-export async function letGo(uid: string, id: unknown, reason: unknown) {
-  const why = text(300, 5, 'Say why you are letting this go.').parse(reason);
+export async function letGo(uid: string, id: unknown, reason: unknown = '') {
+  const why = text(300).parse(reason ?? '') || 'Dropped';
   const r = await q(`insert into tasks (user_id, date, origin_id, carried, category, priority, title, done_definition, est_minutes, late, drop_reason)
     select user_id, date, id, carried, category, priority, title, done_definition, est_minutes, true, $3 from tasks where user_id = $1 and id = $2 and status = 'planned' and date < $4 and not exists (select 1 from tasks x where x.user_id = $1 and x.origin_id = $2) returning id`, [uid, Id.parse(id), why, today()]);
   if (!r.length) throw new UserError('That task cannot be let go.');
@@ -120,9 +128,9 @@ export const commitDay = (uid: string, date: unknown) => tx(async t => {
   const day = await lockDay(t, uid, d);
   if (day.committed_at) throw new UserError('The plan is already locked.');
   const tasks = await dayTasks(uid, d, t);
-  if (!tasks.some(x => x.is_main)) throw new UserError('Choose one task as the main mission first.');
-  if (!day.outcomes.length) throw new UserError('Write at least one outcome for the day first.');
-  await t('update days set committed_at = now() where user_id = $1 and date = $2', [uid, d]);
+  if (!tasks.length) throw new UserError('Add a task first.');
+  if (!tasks.some(x => x.is_main)) await t('update tasks set is_main = true where user_id = $1 and id = $2', [uid, tasks[0].id]); // without a choice, the most important one comes first
+  await t('update days set committed_at = now(), rest = null where user_id = $1 and date = $2', [uid, d]);
 });
 
 /* Execution */
@@ -142,6 +150,7 @@ export const completeTask = (uid: string, id: unknown, done = true) => tx(async 
   if (task.date > today()) throw new UserError('That day has not started yet.');
   if (done) await t('update time_entries set ended_at = now() where user_id = $1 and task_id = $2 and ended_at is null', [uid, task.id]);
   await t(`update tasks set status = $3, completed_at = case when $3 = 'completed' then now() end where user_id = $1 and id = $2`, [uid, task.id, done ? 'completed' : 'planned']);
+  if (done !== (task.status === 'completed')) await moveRevisit(t, uid, task.revisit_id, done);
 });
 export const saveNotes = (uid: string, id: unknown, input: { notes: unknown; obstacles: unknown; minutes: unknown }) => tx(async t => {
   const { task } = await openTask(t, uid, id), m = OptNum.pipe(z.number().int().min(1, 'Enter 1 to 600 minutes.').max(600, 'Enter 1 to 600 minutes.').nullable()).parse(input.minutes);
@@ -150,7 +159,7 @@ export const saveNotes = (uid: string, id: unknown, input: { notes: unknown; obs
 });
 
 /* Evidence */
-const EvidenceInput = z.object({ kind: z.enum(['text', 'image', 'document', 'link', 'manual']), task_id: OptId, category: Cat.optional(), description: text(300, 5, 'Describe what this evidence shows.'), body: text(20000).optional().default(''), url: z.string().max(2000).optional().default(''), complete: z.preprocess(v => v === '1' || v === true, z.boolean()) });
+const EvidenceInput = z.object({ kind: z.enum(['text', 'image', 'document', 'link', 'manual']), task_id: OptId, category: Cat.optional(), description: text(300, 3, 'Say what this shows.'), body: text(20000).optional().default(''), url: z.string().max(2000).optional().default(''), complete: z.preprocess(v => v === '1' || v === true, z.boolean()) });
 export type Upload = { name: string; bytes: Uint8Array; thumb?: Uint8Array | null };
 export async function addEvidence(uid: string, input: unknown, file?: Upload | null) {
   const v = EvidenceInput.parse(input);
@@ -172,12 +181,12 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
     if (file.thumb && (v.kind !== 'image' || file.thumb.length > 80_000 || !IMAGE.includes(sniff(file.thumb) ?? ''))) file.thumb = null;
   }
   return tx(async t => {
-    let date = today(), category = v.category, after = false, finish = false;
+    let date = today(), category = v.category, after = false, finish = false, revisit: string | null = null;
     if (v.task_id) {
-      const [task] = await t('select t.date, t.category, t.status, d.closed_at, d.committed_at from tasks t join days d on d.user_id = t.user_id and d.date = t.date where t.user_id = $1 and t.id = $2', [uid, v.task_id]);
+      const [task] = await t('select t.date, t.category, t.status, t.revisit_id, d.closed_at, d.committed_at from tasks t join days d on d.user_id = t.user_id and d.date = t.date where t.user_id = $1 and t.id = $2', [uid, v.task_id]);
       if (!task) throw new UserError('That task could not be found.');
       if (task.date > date) throw new UserError('That day has not started yet.');
-      date = task.date; category = task.category; after = !!task.closed_at; finish = v.complete && !after && !!task.committed_at && task.status !== 'completed';
+      date = task.date; category = task.category; revisit = task.revisit_id; after = !!task.closed_at; finish = v.complete && !after && !!task.committed_at && task.status !== 'completed';
     }
     if (!category) throw new UserError('Choose an area.');
     if (v.kind === 'text') { const [same] = await t(`select code from evidence where user_id = $1 and kind = 'text' and md5(body) = md5($2) limit 1`, [uid, v.body]); if (same) throw new UserError(`This exact text is already in the vault as ${same.code}. New work needs new evidence.`); }
@@ -194,6 +203,7 @@ export async function addEvidence(uid: string, input: unknown, file?: Upload | n
     if (finish) { // proving a task also finishes it
       await t('update time_entries set ended_at = now() where user_id = $1 and task_id = $2 and ended_at is null', [uid, v.task_id]);
       await t(`update tasks set status = 'completed', completed_at = now() where user_id = $1 and id = $2`, [uid, v.task_id]);
+      await moveRevisit(t, uid, revisit, true);
     }
     return { code, after, unproven: v.kind === 'link' && status === 'self_reported' };
   });
@@ -208,8 +218,9 @@ export const removeEvidence = (uid: string, id: unknown) => tx(async t => {
 
 /* Closing a day */
 const Review = z.object({
-  sleep_hours: Num(0, 16, 'Enter last night\'s sleep in hours, between 0 and 16.'), difficult: Flag,
-  distracted: text(1000, 2, 'Answer what distracted you. “Nothing” is a valid answer if it is true.'), achievement: text(1000, 2, 'Name your biggest achievement, even a small one.'), change: text(1000, 5, 'Write one thing to change tomorrow.'), unfinished: text(1000).optional().default(''),
+  sleep_hours: z.preprocess(v => v === '' || v == null ? null : v, Num(0, 16, 'Enter last night\'s sleep in hours, between 0 and 16.').nullable()), difficult: Flag,
+  distracted: text(1000).optional().default(''), achievement: text(1000).optional().default(''), change: text(1000).optional().default(''),
+  reasons: z.preprocess(v => typeof v === 'string' && v ? JSON.parse(v) : v ?? {}, z.record(Id, text(200))),
 });
 async function settle(t: Q, uid: string, date: string, extra: { review?: Row; sleep: number | null; difficult: boolean; auto: boolean }) {
   const [u] = await t('select settings from users where id = $1', [uid]);
@@ -218,13 +229,15 @@ async function settle(t: Q, uid: string, date: string, extra: { review?: Row; sl
   return s;
 }
 export async function closeDay(uid: string, date: unknown, input: unknown) {
-  const d = Day.parse(date), { sleep_hours, difficult, ...review } = Review.parse(input);
+  const d = Day.parse(date), { sleep_hours, difficult, reasons, ...answers } = Review.parse(input);
   if (d !== today() && d !== shift(today(), -1)) throw new UserError('Only today or yesterday can be reviewed.');
   return tx(async t => {
     const day = await lockDay(t, uid, d);
     if (day.closed_at) throw new UserError('This day is already closed.');
     if (!day.committed_at) throw new UserError('This day never had a locked plan, so there is nothing to review.');
-    if (review.unfinished.length < 5 && (await dayTasks(uid, d, t)).some(x => x.status !== 'completed' && !x.late)) throw new UserError('Some commitments are unfinished. Say what stopped them.');
+    const why: string[] = [];
+    for (const x of await dayTasks(uid, d, t)) { const r = reasons[x.id]; if (!r || x.status === 'completed') continue; why.push(`${x.title}: ${r}`); if (!x.obstacles) await t('update tasks set obstacles = $3 where user_id = $1 and id = $2', [uid, x.id, r]); }
+    const review = { ...answers, unfinished: why.join('\n') };
     await t('update time_entries set ended_at = now() where user_id = $1 and ended_at is null and task_id in (select id from tasks where user_id = $1 and date = $2)', [uid, d]);
     return settle(t, uid, d, { review, sleep: sleep_hours, difficult, auto: false });
   });
@@ -291,5 +304,5 @@ export async function saveSettings(uid: string, input: Row) {
   const name = text(60, 1, 'Enter your name.').parse(input.name), capacity = Num(30, 960, 'Set between 30 and 960 minutes.').parse(input.capacity);
   const weights = Object.fromEntries(Object.keys(DEFAULT_WEIGHTS).map(k => [k, Num(0, 100, 'Weights go from 0 to 100.').parse(input[k])]));
   if (!weights.priority) throw new UserError('Priority tasks need a weight above 0. They are the point of the score.');
-  await q(`update users set name = $2, settings = settings || $3::jsonb where id = $1`, [uid, name, JSON.stringify({ weights, capacity })]);
+  await q(`update users set name = $2, settings = settings || $3::jsonb where id = $1`, [uid, name, JSON.stringify({ weights, capacity, ...(input.calendar && { bs: input.bs === 'on' }) })]);
 }

@@ -8,12 +8,19 @@ export { Dialog };
 
 export class LocalError extends Error {}
 const Pending = createContext(false);
-export const toast = (message: string, undo?: () => void) => show(message, undo && { action: { label: 'Undo', onClick: undo }, duration: 7000 });
+/** Only the latest step can be undone, so there is never a second Undo that means something else. */
+export const toast = (message: string, undo?: () => void) => show(message, undo && { id: 'undo', action: { label: 'Undo', onClick: undo }, duration: 7000 });
 /** While something is being saved, closing the page asks first, because it would cancel the request. */
 let saving = 0; const hold = (e: BeforeUnloadEvent) => e.preventDefault();
 async function save(op: string, fd: FormData) {
   if (!saving++) addEventListener('beforeunload', hold);
   try { return await mutate(op, fd); } finally { if (!--saving) removeEventListener('beforeunload', hold); }
+}
+/** Like run, for values that hold a file. `say`: whether success is worth a message. */
+export async function send(op: string, fd: FormData, say = true) {
+  let r: Result; try { r = await save(op, fd); } catch (x) { unstable_rethrow(x); r = { ok: false, message: 'The server could not be reached, so nothing was saved. Try again.' }; }
+  if (!r.ok) show.error(r.message); else if (r.message && say) show(r.message);
+  return r.ok;
 }
 /** Runs one operation from code, for menus and undo. */
 export async function run(op: string, values: Record<string, string>) {

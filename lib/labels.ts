@@ -1,7 +1,10 @@
 import { hasProof, type EvidenceLevel } from './score.ts';
 export const STATUS = { self_reported: 'Self-reported', attached: 'Evidence attached', independently_verifiable: 'Independently verifiable' } as const;
 export const KINDS = { image: 'Photo', document: 'Document', link: 'Link', text: 'Written work', manual: 'Manual record' } as const;
-export const PRIORITY = ['P0 Critical', 'P1 Important', 'P2 Optional'] as const;
+export const PRIORITY = ['Critical', 'Important', 'Optional'] as const;
+export const LIMITS = [2, 3, 3]; // how many critical, important and optional tasks one day can hold
+export const RESTS = { rest: 'Rest day', sick: 'Sick', exam: 'Exam day', holiday: 'Holiday' } as const;
+export type Rest = keyof typeof RESTS;
 export const OUTCOME = { victory: 'Victory', partial: 'Partial victory', missed: 'Missed' } as const;
 export const LEVEL_NAME = { year: 'Year', quarter: 'Quarter', month: 'Month', week: 'Week' } as const;
 

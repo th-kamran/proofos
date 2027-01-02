@@ -10,6 +10,9 @@ export const between = (a: string, b: string) => Math.round((+utc(b) - +utc(a)) 
 export const range = (a: string, b: string) => Array.from({ length: Math.max(0, between(a, b) + 1) }, (_, i) => shift(a, i));
 export const weekday = (k: string) => utc(k).getUTCDay();
 export const weekStart = (k: string) => shift(k, -weekday(k)); // the week starts on Sunday, as in Nepal
+/** "Every day", "Mon to Fri" or "Mon, Wed" from a set of weekdays with one bit each, Sunday first. */
+export const weekdaysOf = (set: number) => { const n = [0, 1, 2, 3, 4, 5, 6].filter(i => set & 1 << i), name = (i: number) => ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'][i]; return set === 127 ? 'Every day' : n.length > 2 && n.at(-1)! - n[0] === n.length - 1 ? `${name(n[0])} to ${name(n.at(-1)!)}` : n.map(name).join(', '); };
+export const until = (date: string, now: string) => { const n = between(now, date); return n === 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`; };
 export const monthStart = (k: string) => k.slice(0, 8) + '01';
 export const monthEnd = (k: string) => { const [y, m] = k.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10); };
 export const dayNumber = (k: string) => between(k.slice(0, 4) + '-01-01', k) + 1;

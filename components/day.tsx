@@ -2,7 +2,7 @@
 import { createContext, useContext, useEffect, useOptimistic, useRef, useState, useTransition, type ReactNode } from 'react';
 import Link from 'next/link';
 import { Dialog as Full } from '@base-ui/react/dialog';
-import { Compose } from './compose.tsx';
+import { Compose, Repeat } from './compose.tsx';
 import { Form, run, Submit, Sure, toast } from './form.tsx';
 import { Icon } from './icons.tsx';
 import { Sheet, Tip, useAddress } from './overlay.tsx';
@@ -10,14 +10,15 @@ import { Prove } from './prove.tsx';
 import { Block, blockOf, DayBar, DayLine, Facts } from './ui.tsx';
 import { CATEGORIES, hasProof } from '@/lib/score.ts';
 import { KINDS, PRIORITY, STATUS, stateText } from '@/lib/labels.ts';
-import { mins } from '@/lib/dates.ts';
+import { mins, weekdaysOf } from '@/lib/dates.ts';
 import type { GoalOption, Proof, TaskView } from '@/lib/view.ts';
 
 type View = 'task' | 'prove' | 'notes' | 'edit' | 'focus';
-/** `open`: the day can still change. `live`: timers may run. `draft`: the plan is not locked yet. */
-type Flags = { date: string; open: boolean; live: boolean; draft: boolean; closed: boolean };
+/** `open`: the day can still change. `live`: timers may run. `draft`: the plan is not locked yet. `undo`: it was locked a moment ago and can still be taken back. */
+type Flags = { date: string; open: boolean; live: boolean; draft: boolean; closed: boolean; undo?: boolean };
 type Host = Flags & { tasks: TaskView[]; proofs: Proof[]; show: (id: string, v?: View) => void; act: (t: TaskView, what: 'start' | 'pause' | 'claim' | 'undo') => void };
 const Ctx = createContext<Host | null>(null);
+export const usePlan = () => useHost();
 const useHost = () => { const h = useContext(Ctx); if (!h) throw new Error('TaskHost is missing'); return h; };
 
 const settled = (t: TaskView) => t.status === 'completed' && (hasProof(t) || t.self_report_ok);
@@ -26,7 +27,7 @@ const byTime = (a: TaskView, b: TaskView) => (a.scheduled_time ?? '99').localeCo
 export const currentOf = (tasks: TaskView[]) => tasks.find(t => t.running_since) ?? tasks.find(t => t.is_main && t.status !== 'completed') ?? tasks.filter(t => t.status !== 'completed').sort((a, b) => a.priority - b.priority || byTime(a, b))[0];
 
 /** Holds the tasks of one day. Presses show at once and are corrected if the server disagrees. */
-export function TaskHost({ tasks, proofs = [], goals = [], room, children, ...flags }: Flags & { tasks: TaskView[]; proofs?: Proof[]; goals?: GoalOption[]; room?: number[]; children: ReactNode }) {
+export function TaskHost({ tasks, proofs = [], goals = [], children, ...flags }: Flags & { tasks: TaskView[]; proofs?: Proof[]; goals?: GoalOption[]; children: ReactNode }) {
   const [list, bump] = useOptimistic(tasks, (cur, p: Partial<TaskView> & { id: string }) => cur.map(t => t.id === p.id ? { ...t, ...p } : p.running_since ? { ...t, running_since: null } : t)), [, start] = useTransition();
   const loaded = useRef({ tasks, at: 0 }); if (loaded.current.tasks !== tasks || !loaded.current.at) loaded.current = { tasks, at: Date.now() }; // when the minutes of these tasks were counted
   const at = useAddress('task'), { id, hide, back } = at, view = (at.view ?? 'task') as View, found = list.find(t => t.id === id), last = useRef<TaskView>(undefined);
@@ -39,8 +40,8 @@ export function TaskHost({ tasks, proofs = [], goals = [], room, children, ...fl
   });
   const host: Host = { ...flags, tasks: list, proofs, show, act }, t = found ?? last.current, editing = flags.draft && view === 'task' ? 'edit' : view;
   return <Ctx value={host}>{children}
-    <Sheet open={!!found && view !== 'focus'} hide={hide} back={!flags.draft && ['prove', 'notes'].includes(view) ? back : undefined} title={editing === 'prove' ? 'Prove it' : editing === 'notes' ? 'Notes and time' : editing === 'edit' ? 'Edit task' : t?.is_main ? 'Main mission' : t?.late ? 'Added after locking' : 'Task'}>
-      {t && (editing === 'prove' ? <Prove task={t} close={hide} /> : editing === 'notes' ? <Notes t={t} done={back} /> : editing === 'edit' ? <><Compose task={t} date={flags.date} goals={goals} room={room} hasMain={list.some(x => x.is_main && x.id !== t.id)} done={hide} /><Remove t={t} done={hide} /></> : <Task t={t} />)}
+    <Sheet open={!!found && view !== 'focus'} hide={hide} back={!flags.draft && ['prove', 'notes'].includes(view) ? back : undefined} title={editing === 'prove' ? 'Prove it' : editing === 'notes' ? 'Notes and time' : editing === 'edit' ? 'Edit task' : t?.is_main ? 'Main task' : t?.late ? 'Added after locking' : 'Task'}>
+      {t && (editing === 'prove' ? <Prove task={t} close={hide} /> : editing === 'notes' ? <Notes t={t} done={back} /> : editing === 'edit' ? <><Compose task={t} date={flags.date} goals={goals} tasks={list} hasMain={list.some(x => x.is_main && x.id !== t.id)} done={hide} /><Remove t={t} done={hide} /></> : <Task t={t} />)}
     </Sheet>
     {found && view === 'focus' && <Focus t={found} hide={hide} />}
   </Ctx>;
@@ -75,10 +76,10 @@ function Actions({ t, big }: { t: TaskView; big?: boolean }) {
 }
 function Task({ t }: { t: TaskView }) {
   const h = useHost(), mine = h.proofs.filter(p => p.task_id === t.id), when = [t.scheduled_time, t.cue].filter(Boolean).join(', ');
-  const facts: [string, ReactNode][] = [['Time', <Spent key="t" t={t} />], ['When', when], ['Area', CATEGORIES[t.category]], ['Importance', PRIORITY[t.priority]], ['Goal', t.goal], ['Moved forward', t.carried > 0 && `${t.carried} ${t.carried === 1 ? 'time' : 'times'}`]];
+  const facts: [string, ReactNode][] = [['Time', <Spent key="t" t={t} />], ['When', when], ['Area', CATEGORIES[t.category]], ['Importance', PRIORITY[t.priority]], ['Goal', t.goal], ['Repeats', t.repeats > 0 && weekdaysOf(t.repeats)], ['Moved forward', t.carried > 0 && `${t.carried} ${t.carried === 1 ? 'time' : 'times'}`]];
   return <div className="grid gap-6">
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4"><LiveBlock t={t} size={34} className="mt-1" /><div><h3 className="text-2xl leading-[1.05] font-semibold [font-stretch:84%]">{t.title}</h3><p className="mt-2 text-soft">{stateText(t, h.closed)}</p></div></div>
-    <p className="text-lg leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p>
+    {t.done_definition && <p className="text-lg leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p>}
     {t.timer_forgotten && h.open && <p className="rounded-[10px] bg-raise px-4 py-3">A timer ran for more than 5 hours, so it was counted as forgotten. Add the real minutes below.</p>}
     <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-6 gap-y-2">{facts.filter(f => f[1]).map(([k, v]) => <div key={k} className="contents"><dt className="text-soft">{k}</dt><dd>{v}</dd></div>)}</dl>
     {mine.length > 0 && <div><h3 className="mb-2">Proof</h3><ul className="grid gap-2">{mine.map(p => <li key={p.id}><Link href={`/evidence?task=${t.id}`} className="flex items-center gap-3 rounded-[10px] bg-raise p-2.5 pr-4">{p.kind === 'image' && p.file_id
@@ -86,10 +87,18 @@ function Task({ t }: { t: TaskView }) {
       ? <img src={`/api/files/${p.file_id}?thumb=1`} alt="" className="size-13 flex-none rounded-md bg-sink object-cover" /> : <span className="grid size-13 flex-none place-items-center rounded-md bg-sink text-soft"><Icon name={p.kind === 'link' ? 'link' : p.kind === 'document' ? 'file' : p.kind === 'manual' ? 'word' : 'pen'} /></span>}
       <span className="min-w-0"><span className="block truncate font-medium">{p.description}</span><span className="text-sm text-soft">{KINDS[p.kind as keyof typeof KINDS]}, {STATUS[p.status as keyof typeof STATUS].toLowerCase()}</span></span></Link></li>)}</ul></div>}
     {(t.obstacles || t.notes) && <dl className="grid gap-3">{t.obstacles && <div><dt className="text-sm text-soft">What got in the way</dt><dd className="whitespace-pre-line">{t.obstacles}</dd></div>}{t.notes && <div><dt className="text-sm text-soft">Notes</dt><dd className="whitespace-pre-line">{t.notes}</dd></div>}</dl>}
-    {h.open && <button type="button" className="link justify-self-start py-2 text-soft" onClick={() => h.show(t.id, 'notes')}>{t.obstacles || t.notes ? 'Edit notes, or add minutes' : 'Add a note, an obstacle or extra minutes'}</button>}
+    <div className="grid justify-items-start gap-1">{h.open && <button type="button" className="link py-2 text-soft" onClick={() => h.show(t.id, 'notes')}>{t.obstacles || t.notes ? 'Edit notes, or add minutes' : 'Add a note or extra minutes'}</button>}
+      {t.category === 'academics' && t.status === 'completed' && !t.revisit_id && (t.back ? <p className="py-2 text-soft">It comes back as a test from memory.</p> : <button type="button" className="link py-2 text-soft" onClick={() => void run('bringBack', { id: t.id })}>Test me on this again in 2 days</button>)}
+      {!t.revisit_id && <Again t={t} />}</div>
     {h.closed && !hasProof(t) && t.status === 'completed' && <p className="text-sm text-soft">You can still add proof to the vault. The score of a closed day never changes.</p>}
     {(h.open || (h.closed && t.status === 'completed' && !hasProof(t))) && <div className="sheet-foot"><Actions t={t} /></div>}
   </div>;
+}
+/** Turns a task into one that plans itself on the chosen weekdays. */
+function Again({ t }: { t: TaskView }) {
+  const [open, setOpen] = useState(false), [days, setDays] = useState(t.repeats);
+  return !open ? <button type="button" className="link py-2 text-soft" onClick={() => setOpen(true)}>{t.repeats ? 'Change when it repeats' : 'Repeat this task'}</button>
+    : <div className="grid w-full gap-3 rounded-xl bg-raise p-4"><Repeat value={days} onChange={setDays} /><button type="button" className="btn btn-sm justify-self-start" onClick={async () => { if (await run('repeat', { id: t.id, days: String(days) })) setOpen(false); }}>Save</button></div>;
 }
 const Notes = ({ t, done }: { t: TaskView; done: () => void }) => <Form op="saveNotes" values={{ id: t.id }} onDone={done} className="grid gap-5">
   <label className="label">What got in the way<textarea name="obstacles" maxLength={1000} className="field" defaultValue={t.obstacles} placeholder="Phone on the desk, unclear question 14" /></label>
@@ -114,7 +123,7 @@ function Focus({ t, hide }: { t: TaskView; hide: () => void }) {
     <div className="flex justify-end"><Full.Close className="btn btn-text"><Icon name="close" size={18} />Leave focus</Full.Close></div>
     <div className="m-auto grid w-full max-w-[860px] justify-items-center gap-7 py-6 text-center">
       <Full.Title className="max-w-[20ch] text-4xl font-semibold [font-stretch:80%]">{t.title}</Full.Title>
-      <p className="max-w-[44ch] text-lg text-soft">Done when: {t.done_definition}</p>
+      {t.done_definition && <p className="max-w-[44ch] text-lg text-soft">Done when: {t.done_definition}</p>}
       <LiveBlock t={t} size={0} className="!rounded-[4px]" style={{ width: 'min(100%, 460px)', height: 'clamp(88px, 20dvh, 190px)' }} />
       <p role="timer" aria-label={`${Math.floor(s / 60)} minutes worked`} className="text-6xl font-light [font-stretch:84%]">{hms(s)}</p>
       <p className="-mt-4 text-soft">{over > 0 ? `${mins(over)} over the ${mins(t.est_minutes)} you planned` : `of ${mins(t.est_minutes)}`}</p>
@@ -128,7 +137,7 @@ function Focus({ t, hide }: { t: TaskView; hide: () => void }) {
 export function Row({ t, line, end }: { t: TaskView; line?: ReactNode; end?: ReactNode }) {
   const h = useHost(), when = t.scheduled_time ?? t.cue;
   return <li className="flex items-start gap-1"><button type="button" className="row-hit grid min-w-0 flex-1 grid-cols-[18px_minmax(0,1fr)] gap-x-4 rounded-md py-3.5 text-left" onClick={() => h.show(t.id)}>
-    <LiveBlock t={t} className="mt-[3px]" /><span className="grid gap-0.5"><strong className="text-[17px] leading-snug font-semibold">{t.title}</strong>{line ?? <Facts items={[t.is_main && 'Main mission', when, CATEGORIES[t.category], <Spent key="s" t={t} />]} />}</span></button>{end && <span className="flex-none py-1.5">{end}</span>}</li>;
+    <LiveBlock t={t} className="mt-[3px]" /><span className="grid gap-0.5"><strong className="text-[17px] leading-snug font-semibold">{t.title}</strong>{line ?? <Facts items={[t.is_main && 'Main task', when, CATEGORIES[t.category], <Spent key="s" t={t} />]} />}</span></button>{end && <span className="flex-none py-1.5">{end}</span>}</li>;
 }
 const StartButton = ({ t }: { t: TaskView }) => { const h = useHost(); return h.live ? <Tip text={t.minutes >= 1 ? 'Continue' : 'Start'}><button type="button" className="icon-btn" aria-label={`${t.minutes >= 1 ? 'Continue' : 'Start'}: ${t.title}`} onClick={() => h.act(t, 'start')}><Icon name="play" /></button></Tip> : null; };
 const ProveNow = ({ t }: { t: TaskView }) => { const h = useHost(); return h.open ? <button type="button" className="btn btn-sm mt-1" onClick={() => h.show(t.id, 'prove')}>Prove it</button> : null; };
@@ -149,8 +158,7 @@ export function DayList({ late }: { late?: boolean }) {
     <Group title="Finished">{done.map(t => <Row key={t.id} t={t} line={<span className="text-sm text-soft">{provenLine(t)}</span>} />)}</Group>
   </div>;
 }
-export const DraftList = () => { const h = useHost(); return <ul className="rows">{h.tasks.map(t => <Row key={t.id} t={t} line={<><Facts items={[t.is_main && <strong key="m" className="font-semibold text-chalk">Main mission</strong>, t.scheduled_time ?? t.cue, CATEGORIES[t.category], PRIORITY[t.priority], mins(t.est_minutes)]} /><span className="text-sm text-soft">Done when: {t.done_definition}</span></>} />)}</ul>; };
-export const HostBar = ({ labels, height }: { labels?: boolean; height?: number }) => { const h = useHost(), plan = h.tasks.filter(t => !t.late); return <div className="grid gap-4"><DayBar tasks={plan} closed={h.closed} labels={labels} height={height} open={h.show} />{!h.draft && <DayLine tasks={plan} />}</div>; };
+export const HostBar = ({ labels, height }: { labels?: boolean; height?: number }) => { const h = useHost(), plan = h.tasks.filter(t => !t.late); return <div className="grid gap-4"><DayBar tasks={plan} closed={h.closed} labels={labels} height={height} open={h.show} />{!h.draft && <div className="flex flex-wrap items-center justify-between gap-x-6"><DayLine tasks={plan} />{h.undo && <button type="button" className="link py-2 text-sm text-soft" onClick={() => void run('unlockPlan', { date: h.date })}>Change the plan</button>}</div>}</div>; };
 
 /* The first thing on the dashboard: what to do now */
 export function Now() {
@@ -159,9 +167,9 @@ export function Now() {
     <div className="flex flex-wrap gap-2.5 max-sm:w-full">{wait.length > 0 && <button type="button" className={big} onClick={() => h.show(wait[0].id, 'prove')}>Prove the next one</button>}<Link href="/missions/review" className={wait.length ? 'btn !min-h-13 max-sm:w-full' : big}>Review the day</Link></div></section>;
   const long = t.title.length > 42;
   return <section className="grid gap-5">
-    <div className="grid gap-x-8 gap-y-3 sm:grid-cols-[minmax(0,1fr)_auto]">
-      <div className="grid gap-2.5"><h2 className={long ? '!text-2xl lg:!text-3xl' : '!text-3xl lg:!text-4xl'}><button type="button" className="text-left" onClick={() => h.show(t.id)}>{t.title}</button></h2><p className="leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p></div>
-      <p className="sm:text-right">{t.running_since ? <><span role="timer" className="text-3xl leading-none font-medium [font-stretch:84%] sm:block"><Ticking t={t} /></span><span className="text-soft max-sm:ml-2">of {mins(t.est_minutes)}</span></> : <span className="text-soft">{[t.scheduled_time ? `Planned for ${t.scheduled_time}` : t.cue, t.minutes >= 1 ? `${mins(t.minutes)} of ${mins(t.est_minutes)} done` : mins(t.est_minutes)].filter(Boolean).join(', ')}</span>}</p>
+    <div className={`grid gap-x-8 gap-y-3 ${t.running_since ? 'sm:grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+      <div className="grid gap-2.5"><h2 className={long ? '!text-2xl lg:!text-3xl' : '!text-3xl lg:!text-4xl'}><button type="button" className="text-left" onClick={() => h.show(t.id)}>{t.title}</button></h2>{t.done_definition && <p className="leading-snug"><span className="text-soft">Done when: </span>{t.done_definition}</p>}</div>
+      <p className={t.running_since ? 'sm:text-right' : ''}>{t.running_since ? <><span role="timer" className="text-3xl leading-none font-medium [font-stretch:84%] sm:block"><Ticking t={t} /></span><span className="text-soft max-sm:ml-2">of {mins(t.est_minutes)}</span></> : <span className="text-soft">{[t.scheduled_time ? `Planned for ${t.scheduled_time}` : t.cue, t.minutes >= 1 ? `${mins(t.minutes)} of ${mins(t.est_minutes)} done` : mins(t.est_minutes)].filter(Boolean).join(', ')}</span>}</p>
     </div>
     <div className="flex flex-wrap items-center gap-2.5"><Actions t={t} big /></div>
   </section>;
@@ -169,11 +177,6 @@ export function Now() {
 export function Waiting() {
   const wait = useHost().tasks.filter(bare);
   return wait.length > 0 && <section><h2>Waiting for proof</h2><p className="mt-1 text-soft">You said {wait.length === 1 ? 'this is' : 'these are'} done. Nothing shows it yet.</p><ul className="rows mt-1">{wait.map(t => <Row key={t.id} t={t} end={<ProveNow t={t} />} />)}</ul></section>;
-}
-/** What is still open, for the review: it can be finished, or explained. */
-export function Left() {
-  const left = useHost().tasks.filter(t => t.status !== 'completed' && !t.late).sort(byTime);
-  return left.length > 0 && <section><h2>Not done</h2><p className="mt-1 text-soft">The next step asks what stopped {left.length === 1 ? 'it' : 'them'}.</p><ul className="rows mt-1">{left.map(t => <Row key={t.id} t={t} />)}</ul></section>;
 }
 /** The day's tasks as they are now, for anything that calculates from them. */
 export const useDay = () => useHost().tasks;

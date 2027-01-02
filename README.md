@@ -19,9 +19,17 @@ A checkbox is a claim. Only submitted evidence counts as proof.
 
 ## How a day works
 
-1. **Morning.** In Daily Missions, write what must be true tonight, add tasks and pick the main mission. Every task needs an estimate and a definition of done. You can type the details into the title: `Solve 20 numericals 90m 19:30` fills in the time by itself. When the plan is right, lock it. You can still add tasks after that, but they are marked as unplanned and do not count towards the score.
-2. **During the day.** The Dashboard shows the one thing to do now, the last seven days in numbers, the year as one map, and your goals. Start it, use Focus if you want nothing else on the screen, and press **Prove it** when it is finished. Proving a task also completes it.
-3. **Night.** Four short steps: the record, what happened, tomorrow, close it. You have until the end of the next day. After that the day closes by itself, exactly as it stands.
+1. **Morning.** The Dashboard asks what you will finish today. One line is one task: `Solve 20 numericals 90m 19:30` sets the title, the time it takes and the start. The area, the importance and the goal are guessed from your words, and one tap changes them. The first task becomes the main one. Press **Lock the plan** when it is right. You can take that back for ten minutes, as long as nothing was started. Later additions are marked as unplanned and do not count towards the score.
+2. **During the day.** The Dashboard shows the one thing to do now, the last seven days in numbers, the year as one map, and your goals. Start it, use Focus if you want nothing else on the screen, and press **Prove it** when it is finished. Proving a task also completes it. Several photos can go in at once.
+3. **Night.** The review is one page of taps: what is done, what moves to tomorrow and what stopped it, how long you slept, what pulled you away. Nothing has to be written. Then the Dashboard asks about tomorrow. You have until the end of the next day to review. After that the day closes by itself, exactly as it stands.
+
+**Less to write.** One tap plans the same as last time, or a task that was left open. Titles you used before are suggested while you type. Open any task and choose **Repeat this task** to have it planned on the weekdays you pick. In Daily Missions you can also note outcomes and fixed times for the day, if that helps you.
+
+**Studying.** Open a finished study task and choose **Test me on this again**. It comes back as a short test from memory after 2, 7, 21 and 60 days. In Goals, add your exams by Nepali or English date, and the Dashboard counts down to the next one.
+
+**Days off.** A day can be declared a rest day, a sick day, an exam day or a holiday, until the end of the next day. In Settings you can name weekdays that are always free. Days off are marked on the map. They neither count towards your days in a row nor end them.
+
+**A title has to say what will be finished.** "Study physics" cannot be proved, so the app asks what will be done at the end, and suggests an answer. "Solve 20 numericals" is clear already.
 
 Everything in the app uses one mark, the way a proof in maths ends with a solid block:
 
@@ -39,7 +47,7 @@ The app always says how strong the evidence is:
 - **Evidence attached.** Written work, a photo or a document. Nobody has checked what it shows.
 - **Independently verifiable.** A public link that opened when the app tried it. It does not prove who made it.
 
-All days follow Nepal time, wherever you are.
+All days follow Nepal time, wherever you are. The Nepali date is shown next to the English one. You can turn that off in Settings.
 
 **Quick ways around.** `Ctrl K` opens search and every action. `P` proves something, `T` adds a task, `D` logs a distraction. On an Android phone, press and hold the app icon for the same shortcuts. Choose between the greenboard, the blackboard and the whiteboard in Settings. The choice is kept per device.
 
@@ -56,9 +64,9 @@ The score is out of 100. You can change the weights in Settings, for example to 
 | Health and discipline | 10 |
 | Planning accuracy | 5 |
 
-A P0 task counts 6, a P1 task 3 and a P2 task 1, so one critical task outweighs five optional ones. A task you claim without evidence earns half. For health and discipline tasks that cannot sensibly be proved, such as hygiene, keep **My word is enough** ticked in the plan and your word earns full credit. If an area has no tasks that day, its weight moves to the others. Working longer never adds points, and short sleep costs some.
+A critical task counts 6, an important one 3 and an optional one 1, so one critical task outweighs five optional ones. A task you claim without evidence earns half. For health and discipline tasks that cannot sensibly be proved, such as hygiene, keep **My word is enough** ticked in the plan and your word earns full credit. If an area has no tasks that day, its weight moves to the others. Working longer never adds points, and short sleep costs some.
 
-- **Victory:** the main mission and every P0 task have what they need, no P1 task is left undone, and the score is 70 or more.
+- **Victory:** the main task and every critical task have what they need, no important task is left undone, and the score is 70 or more.
 - **Partial victory:** priority work reached at least 30%.
 - **Missed:** anything less.
 
@@ -155,7 +163,7 @@ The patterns on the coach page are calculated without AI and always work. Writte
 Before you turn it on:
 
 - Usage is billed to your Claude Console account. The app allows 15 uses in 24 hours, for all accounts together.
-- When you press a coach button, the records of that period are sent to Anthropic: tasks, notes, reviews, sleep, distractions, your active goals, and the description and first 400 characters of evidence. Photos, files and goal boards are never sent.
+- When you press a coach button, the records of that period are sent to Anthropic: tasks, notes, reviews, sleep, distractions, days off, your active goals and exams, and the description and first 400 characters of evidence. Photos, files and goal boards are never sent.
 - The standard model, Claude Opus 5.6, needs 30-day data retention at Anthropic. If it declines a request, another Claude model answers instead.
 
 **Online:** create a key at https://platform.claude.com. In Vercel, open Settings, Environment Variables, add it as `ANTHROPIC_API_KEY`, then redeploy.
@@ -253,11 +261,11 @@ npm run migrate
 | Folder | Contents |
 | --- | --- |
 | `app` | Pages, server actions (`actions.ts`) and the routes for files, boards and the download |
-| `components` | `ui.tsx` has the block and everything built from it, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `year.tsx` the year map, `share.tsx` the pictures for sharing, `shell.tsx` the frame and the search menu |
-| `lib` | The rules. `ops.ts` makes every change to a record, `queries.ts` reads, `score.ts` scores a day, `insights.ts` finds patterns, `consistency.ts` counts days in a row, `picture.ts` draws the shared pictures, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth |
+| `components` | `ui.tsx` has the block and everything built from it, `planner.tsx` the line that becomes a task, `day.tsx` the tasks of a day, `prove.tsx` the proof flow, `year.tsx` the year map, `share.tsx` the pictures for sharing, `shell.tsx` the frame and the search menu |
+| `lib` | The rules. `ops.ts` makes the changes to a record, `plan.ts` everything that makes planning quick, `study.ts` exams and tests from memory, `words.ts` reads a task title, `queries.ts` reads records, `score.ts` scores a day, `insights.ts` finds patterns, `consistency.ts` counts days in a row, `picture.ts` draws the shared pictures, `coach.ts` talks to Claude, `auth.ts` handles accounts and sessions, `neon.ts` talks to Neon Auth |
 | `migrations` | The database schema as numbered SQL files. To change it, add a new file and leave the old ones alone |
 | `scripts` | Migrations, password reset, the smoke check and the board's fonts |
 | `tests` | Scoring, daily work, accounts, Neon Auth and boards |
 | `e2e` | Browser tests |
 
-The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports` and `goal_plans`. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are kept by Neon Auth, or without it as scrypt hashes. Sign-in attempts are limited, and uploaded files are only served to their owner.
+The main tables are `users`, `sessions`, `goals`, `days`, `tasks`, `routines`, `revisits`, `exams`, `time_entries`, `evidence`, `files`, `distractions`, `coach_reports` and `goal_plans`. Every row belongs to one user, and every query is limited to the person who is signed in. Passwords are kept by Neon Auth, or without it as scrypt hashes. Sign-in attempts are limited, and uploaded files are only served to their owner.

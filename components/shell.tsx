@@ -5,23 +5,23 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { leave } from '@/app/actions.ts';
 import { useBoard } from './board-pick.tsx';
-import { Compose } from './compose.tsx';
 import { RunningPill } from './day.tsx';
 import { Slip } from './distraction.tsx';
 import { Icon, type IconName } from './icons.tsx';
 import { Key, PAGES, type Add } from './pages.tsx';
 import { More, Sheet, useSheet } from './overlay.tsx';
+import { QuickAdd } from './planner.tsx';
 import { Prove } from './prove.tsx';
 import { Block, DayBar } from './ui.tsx';
 import { BOARDS, type Board } from '@/lib/labels.ts';
 import type { GoalOption, TaskView } from '@/lib/view.ts';
 
-type Props = { name: string; board: Board; date: string; tasks: TaskView[]; running: TaskView | null; locked: boolean; closed: boolean; goals: GoalOption[]; known: string[]; room: number[] };
+type Props = { name: string; board: Board; date: string; tasks: TaskView[]; running: TaskView | null; locked: boolean; closed: boolean; goals: GoalOption[]; known: string[] };
 const Palette = dynamic(() => import('./palette.tsx').then(m => m.Palette), { ssr: false }); // not part of the first load
 const typing = (e: KeyboardEvent) => e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
 const Logo = () => <Link href="/" className="flex items-center gap-2.5 text-[21px] leading-none font-bold [font-stretch:84%]"><Block state="verified" size={19} /><span translate="no">ProofOS</span></Link>;
 
-export function Shell({ name, board, date, tasks, running, locked, closed, goals, known, room }: Props) {
+export function Shell({ name, board, date, tasks, running, locked, closed, goals, known }: Props) {
   const path = usePathname(), router = useRouter(), here = (h: string) => (h === '/' ? path === '/' : path.startsWith(h)) ? 'page' as const : undefined;
   const add = useSheet(), [what, setWhat] = useState<Add>('menu'), more = useSheet(), paint = useBoard(), [find, setFind] = useState(false), [quiet, setQuiet] = useState(false), [, start] = useTransition();
   const open = (w: Add) => { setWhat(w); add.show(); }, plan = tasks.filter(t => !t.late), atDay = path === '/' || path.startsWith('/missions'), choices = (locked ? tasks : []).filter(t => t.status !== 'completed' || t.level === 'none' || t.level === 'self_reported').sort((a, b) => Number(!!b.running_since) - Number(!!a.running_since) || a.priority - b.priority);
@@ -39,7 +39,7 @@ export function Shell({ name, board, date, tasks, running, locked, closed, goals
     };
     addEventListener('keydown', keys); return () => removeEventListener('keydown', keys);
   });
-  const adds: [Add, IconName, string, string, string][] = [['prove', 'camera', 'Prove something', 'A photo, a file, a link or your own words', 'P'], ['task', 'plus', locked ? 'Add an unplanned task' : 'Plan a task', locked ? 'Recorded, but not part of today’s score' : 'For today’s plan', 'T'], ['slip', 'leak', 'Log a distraction', 'Or a break you planned', 'D']];
+  const adds: [Add, IconName, string, string, string][] = [['prove', 'camera', 'Prove something', 'A photo, a file, a link or your own words', 'P'], ['task', 'plus', locked ? 'Add an unplanned task' : 'Plan a task', locked ? 'On the record, not in the score' : 'For today’s plan', 'T'], ['slip', 'leak', 'Log a distraction', 'Or a break you planned', 'D']];
   return <>
     <a href="#content" className="btn btn-now fixed top-3 left-3 z-[95] -translate-y-24 focus:translate-y-0">Skip to the page</a>
     <header className="sticky top-0 z-40 hidden bg-board lg:block">
@@ -71,7 +71,7 @@ export function Shell({ name, board, date, tasks, running, locked, closed, goals
     <Sheet open={add.open} hide={add.hide} title={what === 'menu' ? 'Add' : what === 'prove' ? 'Add evidence' : what === 'task' ? (locked ? 'Add an unplanned task' : 'Plan a task') : 'Where did the time go?'}>
       {what === 'menu' ? <div className="grid gap-1.5">{adds.map(([w, icon, label, hint]) => <button key={w} type="button" className="btn !grid w-full grid-cols-[24px_minmax(0,1fr)] !justify-normal gap-x-4 !border-line !px-4 !py-3.5 text-left" onClick={() => setWhat(w)}><Icon name={icon} size={22} className="text-soft" /><span className="text-lg">{label}<span className="block text-sm font-normal text-soft">{hint}</span></span></button>)}</div>
         : what === 'prove' ? <Prove choices={choices} close={add.hide} /> : what === 'slip' ? <Slip date={date} tasks={tasks} known={known} close={add.hide} />
-        : closed ? <p className="text-soft">Today is closed, so nothing can be added to it. <Link href="/missions?date=next" className="link" onClick={add.drop} replace>Plan tomorrow</Link> instead.</p> : <Compose date={date} goals={goals} locked={locked} room={room} hasMain={tasks.some(t => t.is_main)} done={add.hide} />}
+        : closed ? <p className="text-soft">Today is closed, so nothing can be added to it. <Link href="/missions?date=next" className="link" onClick={add.drop} replace>Plan tomorrow</Link> instead.</p> : <QuickAdd date={date} tasks={tasks} goals={goals} locked={locked} done={add.hide} focus />}
     </Sheet>
     {(quiet || find) && <Palette open={find} close={() => setFind(false)} go={h => { setFind(false); router.push(h); }} add={w => { setFind(false); open(w); }} adds={adds} paint={b => { setFind(false); paint(b); }} board={board} review={locked && !closed} />}
   </>;

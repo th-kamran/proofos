@@ -17,6 +17,7 @@ export function SevenDays({ w }: { w: Seven }) {
     ['sleep', d => bar(d.sleep, 10), d => d.sleep == null ? 'not recorded' : `${d.sleep} h`],
     ['lost', d => bar(d.lost, top('lost')), d => mins(d.lost)],
   ];
+  if (w.empty) return <p className="text-soft">Nothing recorded yet. Work, sleep and results appear here as you go.</p>;
   return <div><ul className="rows border-b border-line">{lines.map(([k, draw, say]) => <li key={k} className="grid grid-cols-[minmax(0,1fr)_auto] items-end gap-x-5 py-3">
     <div><p className="text-xl leading-[1.1] font-semibold [font-stretch:84%]">{w.lines[k].value}</p><p className="mt-0.5 text-sm leading-snug text-soft">{w.lines[k].label}</p></div>
     <div role="img" aria-label={`By day: ${w.days.map(d => `${long(d)} ${say(d)}`).join(', ')}`} className="flex items-end gap-1.5" style={{ height: HIGH }}>{w.days.map(d => <span key={d.date} title={`${nice(d.date, { weekday: 'short', day: 'numeric', month: 'short' })}: ${say(d)}`} className="flex h-full w-[22px] flex-col justify-end sm:w-7">{draw(d) ?? <i className="mx-auto mb-0.5 block size-[3px] rounded-full bg-faint" />}</span>)}</div></li>)}</ul>

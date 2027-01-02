@@ -80,6 +80,12 @@
   .field:user-invalid { border-color: var(--bad); }
   textarea.field { min-height: 92px; line-height: 1.45; field-sizing: content; max-height: 50vh; }
   select.field { appearance: none; padding-right: 38px; background: var(--sink) url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='20' height='20' fill='none' stroke='%238b9a93' stroke-width='2'><path d='m5 8 5 5 5-5'/></svg>") no-repeat right 11px center; }
+  /* A value inside a small frame that opens the list of the phone. */
+  .pick { position: relative; display: inline-flex; max-width: 100%; }
+  .pick :is(select, input) { appearance: none; min-height: 44px; padding: 5px 13px; border: 1.5px solid var(--line); border-radius: 8px; background: transparent; color: var(--chalk); font-weight: 540; }
+  .pick select { padding-right: 32px; } .pick option { background: var(--sink); color: var(--chalk); } .pick select:hover, .pick input:hover { border-color: var(--faint); }
+  .pick-none { display: inline-flex; align-items: center; min-height: 44px; padding: 5px 13px; border: 1.5px solid var(--line); border-radius: 8px; color: var(--soft); font-weight: 540; } .pick:focus-within .pick-none { outline: 2.5px solid var(--chalk); outline-offset: 2px; }
+  .pick:has(select)::after { content: ""; position: absolute; top: 50%; right: 13px; width: 7px; height: 7px; margin-top: -6px; border: solid var(--faint); border-width: 0 1.75px 1.75px 0; transform: rotate(45deg); pointer-events: none; }
   .label { display: grid; gap: 7px; align-content: start; font-weight: 560; }
   .hint { font-size: var(--text-sm); font-weight: 420; line-height: 1.45; color: var(--soft); }
   .check { display: flex; align-items: flex-start; gap: 12px; min-height: 44px; padding-block: 8px; font-weight: 500; }
@@ -157,6 +163,7 @@ main:has([data-composing]) .lock .btn-now { border-color: var(--faint); backgrou
   .year > * { grid-area: var(--r) / var(--c); min-width: 0; }
   .year-name { align-self: center; color: var(--soft); font-size: 13px; line-height: 1; white-space: nowrap; }
   .year i { display: grid; aspect-ratio: 1; border-radius: 2px; } .year-ahead { background: var(--raise); }
+  .year-rest::before { content: ""; place-self: center; width: 52%; height: 2px; background: var(--faint); }
   .year-none::before { content: ""; place-self: center; width: 4px; height: 4px; border-radius: 50%; background: var(--faint); }
   .year > [data-now] { position: relative; } .year > [data-now]::after { content: ""; position: absolute; inset: -3px; border: 2px solid var(--chalk); border-radius: 4px; pointer-events: none; }
   @media (width >= 40rem) { .year:not(.year-tall) { grid-template-columns: 2.4rem repeat(var(--weeks), minmax(0, 1fr)); } .year:not(.year-tall) > * { grid-area: var(--d) / var(--w); } .year:not(.year-tall) > .year-name:not(.max-sm\:hidden) { padding-bottom: 4px; } }

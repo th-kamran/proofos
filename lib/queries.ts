@@ -1,6 +1,6 @@
 import { q, type Row } from './db.ts';
 import { dayTasks, REMOVABLE, TASKS } from './ops.ts';
-import { range, shift } from './dates.ts';
+import { range, shift, today } from './dates.ts';
 import { CATEGORIES, hasProof, type Category } from './score.ts';
 
 export const getDay = async (uid: string, date: string) => {
@@ -13,9 +13,9 @@ export const dayProofs = (uid: string, date: string) => q('select e.id, e.task_i
 export const dayEntries = (uid: string, date: string) => q(`select x.id, x.task_id, t.title, t.status, x.started_at, coalesce(x.ended_at, now()) as ended_at, x.ended_at is null as running from time_entries x join tasks t on t.user_id = x.user_id and t.id = x.task_id
   where x.user_id = $1 and t.date = $2 and x.manual_minutes is null and not x.auto_stopped order by x.started_at`, [uid, date]);
 /** Every day on record, oldest first, with only what the year map and the streak need. */
-export const allDays = (uid: string) => q("select date, committed_at, outcome, auto_closed, (score->>'total')::int as total from days where user_id = $1 order by date", [uid]);
+export const allDays = (uid: string) => q("select date, committed_at, outcome, auto_closed, rest, (score->>'total')::int as total from days where user_id = $1 order by date", [uid]);
 /** One week of days for moving around: which were planned, locked and closed. */
-export const weekDays = (uid: string, from: string, to: string) => q('select d.date, d.committed_at, d.closed_at, d.outcome, (select count(*)::int from tasks t where t.user_id = d.user_id and t.date = d.date and t.drop_reason is null) as tasks from days d where d.user_id = $1 and d.date between $2 and $3', [uid, from, to]);
+export const weekDays = (uid: string, from: string, to: string) => q('select d.date, d.committed_at, d.closed_at, d.outcome, d.rest, (select count(*)::int from tasks t where t.user_id = d.user_id and t.date = d.date and t.drop_reason is null) as tasks from days d where d.user_id = $1 and d.date between $2 and $3', [uid, from, to]);
 /** The few things every page needs: today's tasks, open goals to link to, and distractions that were named before. */
 export async function getShell(uid: string, date: string) {
   const [{ day, tasks }, goals, slips] = await Promise.all([getDay(uid, date), q(`select id, level, title, category, status from goals where user_id = $1 and status = 'active'`, [uid]), q(`select min(what) as what from distractions where user_id = $1 and kind = 'distraction' group by lower(what) order by count(*) desc, max(date) desc limit 12`, [uid])]);
@@ -32,9 +32,11 @@ export async function findAnything(uid: string, words: string) {
   return { tasks, goals, evidence };
 }
 export const getSlips = (uid: string, date: string) => q(`select x.id, x.kind, x.what, x.minutes, x.planned_minutes, x.why, t.title as avoided, ${REMOVABLE} as removable from distractions x left join tasks t on t.user_id = x.user_id and t.id = x.avoided_task_id where x.user_id = $1 and x.date = $2 order by x.created_at`, [uid, date]);
+/** What was left open. Work of a day that is still going on is not left over yet. */
 export const unfinished = (uid: string, before: string) => q(`select t.id, t.date, t.title, t.priority, t.category, t.carried from tasks t
   where t.user_id = $1 and t.date < $2 and t.date >= $3 and t.status = 'planned' and t.drop_reason is null and not t.self_report_ok
-    and not exists (select 1 from tasks x where x.user_id = t.user_id and (x.origin_id = t.id or (lower(x.title) = lower(t.title) and x.date > t.date))) order by t.date desc, t.priority limit 8`, [uid, before, shift(before, -14)]);
+    and (t.date < $4 or exists (select 1 from days d where d.user_id = t.user_id and d.date = t.date and d.closed_at is not null))
+    and not exists (select 1 from tasks x where x.user_id = t.user_id and (x.origin_id = t.id or (lower(x.title) = lower(t.title) and x.date > t.date))) order by t.date desc, t.priority limit 8`, [uid, before, shift(before, -14), today()]);
 /** Routines, and finished work that was planned more than once in two weeks, unless this day's plan already has them. */
 export const repeatable = (uid: string, date: string) => q(`select l.id, l.title, l.category, l.est_minutes from (
     select distinct on (lower(t.title)) t.id, t.title, t.category, t.est_minutes, t.self_report_ok, t.status, count(*) over (partition by lower(t.title)) as times

@@ -36,10 +36,9 @@ test('login: right, wrong, locked out, signed out', async () => {
   await A.signIn({ email: 'a@test.dev', password: 'correct horse', ip: '3' });
 });
 test('a full day: plan, lock, work, prove, close, frozen', async () => {
-  await assert.rejects(O.saveTask(a, T, task({ done_definition: 'study' })), /finished looks like/);
+  await assert.rejects(O.saveTask(a, T, task({ title: 'Study physics', done_definition: '' })), /hard to prove/);
   const id = await O.saveTask(a, T, task());
   await assert.rejects(O.startTask(a, id), /Lock/);
-  await assert.rejects(O.commitDay(a, T), /outcome/);
   await O.savePlan(a, T, { outcomes: ['Chapter 1 done', '', ''], commitments: '' });
   const two = await O.saveTask(a, T, task({ title: 'Call one supplier', category: 'business', priority: 1, is_main: false }));
   await O.commitDay(a, T);

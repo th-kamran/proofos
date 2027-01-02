@@ -1,37 +1,32 @@
 'use client';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { HostBar, Left, useDay, Waiting } from '@/components/day.tsx';
-import { Check, Field, Form, Submit } from '@/components/form.tsx';
+import { HostBar, useDay, Waiting } from '@/components/day.tsx';
+import { Check, Form, Submit } from '@/components/form.tsx';
 import { ScoreBar } from '@/components/report.tsx';
-import { Block } from '@/components/ui.tsx';
 import { computeScore, type Weights } from '@/lib/score.ts';
+import { REASONS } from '@/lib/insights.ts';
 import { OUTCOME } from '@/lib/labels.ts';
 
-const STEPS = ['The record', 'What happened', 'Tomorrow', 'Close it'], EMPTY = { unfinished: '', distracted: '', achievement: '', change: '', sleep_hours: '', difficult: '' };
-type Answers = typeof EMPTY;
-/** Four short steps. The answers are kept on this device until the day is closed, so leaving halfway loses nothing. */
-export function CloseDay({ date, name, long, weights, slips }: { date: string; name: string; long: string; weights: Weights; slips: { id: string; text: string }[] }) {
-  const [step, go] = useState(0), [v, setV] = useState<Answers>(EMPTY), [sure, setSure] = useState(false), router = useRouter(), body = useRef<HTMLDivElement>(null), key = `proofos-review-${date}`, tasks = useDay();
-  const left = tasks.filter(t => !t.late && t.status !== 'completed').length, sleep = v.sleep_hours === '' ? null : +v.sleep_hours, score = computeScore(tasks, sleep, weights);
-  useEffect(() => { try { const old = JSON.parse(localStorage.getItem(key) ?? 'null'); if (old) setV(x => ({ ...x, ...old })); } catch { /* storage is off: the form still works */ } }, [key]);
-  const set = (k: keyof Answers, x: string) => setV(o => { const n = { ...o, [k]: x }; try { localStorage.setItem(key, JSON.stringify(n)); } catch { /* as above */ } return n; });
-  const show = (n: number) => { go(n); scrollTo({ top: 0 }); requestAnimationFrame(() => body.current?.querySelector<HTMLElement>('h1')?.focus()); };
-  const next = () => { const bad = [...body.current!.querySelectorAll<HTMLInputElement>(`[data-step="${step}"] :is(input, textarea)`)].find(f => !f.checkValidity()); if (bad) bad.reportValidity(); else show(step + 1); };
-  const area = (k: keyof Answers, label: string, min: number, hint?: string) => <Field label={label} hint={hint} className="!text-lg"><textarea name={k} className="field" required minLength={min} maxLength={1000} value={v[k]} onChange={e => set(k, e.target.value)} /></Field>;
-  const Step = ({ n, title, children }: { n: number; title: string; children: React.ReactNode }) => <div data-step={n} hidden={step !== n}>{step === n && <h1 tabIndex={-1} className="mb-7 outline-0">{title}</h1>}{children}</div>;
-
-  return <div ref={body} className="grid gap-8">
-    <ol aria-label="Steps" className="grid grid-cols-4 gap-1.5">{STEPS.map((s, i) => <li key={s} aria-current={i === step ? 'step' : undefined}><button type="button" disabled={i > step} className="grid w-full gap-2 text-left disabled:cursor-default" onClick={() => show(i)}><Block state={i < step ? 'verified' : i === step ? 'completed' : 'planned'} size={0} className="h-3.5" /><span className={`text-sm leading-tight ${i === step ? 'font-semibold' : 'text-soft'}`}>{s}</span></button></li>)}</ol>
-    <Form op="closeDay" values={{ date }} onDone={() => { try { localStorage.removeItem(key); } catch { /* as above */ } router.push(`/missions?date=${date}&fresh=1`); }} className="grid gap-8">
-      {Step({ n: 0, title: `What ${name} shows`, children: <div className="grid gap-10"><p className="-mt-3 text-soft">{long}. Nothing can change once the day is closed, so prove what you can first.</p><HostBar labels height={52} /><Waiting /><Left />{slips.length > 0 && <section><h2 className="mb-2">Logged distractions and breaks</h2><ul className="rows">{slips.map(s => <li key={s.id} className="py-2.5">{s.text}</li>)}</ul></section>}</div> })}
-      {Step({ n: 1, title: 'What happened?', children: <div className="grid gap-6">{area('achievement', `What was your biggest achievement ${name}?`, 2, 'A small one counts.')}{left > 0 && area('unfinished', `What stopped the ${left === 1 ? 'unfinished task' : `${left} unfinished tasks`}?`, 5, 'The real reason, not the polite one.')}{area('distracted', 'What distracted you?', 2, 'If nothing did, write “Nothing”.')}</div> })}
-      {Step({ n: 2, title: 'What changes tomorrow?', children: <div className="grid gap-7">{area('change', 'One thing you will do differently', 5)}
-        <fieldset><legend className="mb-2.5 text-lg font-[560]">How long did you sleep last night?</legend><div className="seg">{[5, 6, 7, 8, 9].map(h => <label key={h}><input type="radio" name="preset" checked={v.sleep_hours === String(h)} onChange={() => set('sleep_hours', String(h))} />{h} h</label>)}<input name="sleep_hours" type="number" inputMode="decimal" aria-label="Hours slept" step="0.25" min={0} max={16} required className="field !min-h-11 !w-24 !flex-none !py-1" value={v.sleep_hours} onChange={e => set('sleep_hours', e.target.value)} /></div><p className="hint mt-2.5">7 hours or more earns full credit. Losing sleep never pays here.</p></fieldset>
-        <Check name="difficult" checked={v.difficult === 'on'} onChange={e => set('difficult', e.target.checked ? 'on' : '')} label="This was a genuinely difficult day" hint="Illness, family or something else outside your control. The score stays honest, and the coach will suggest a lighter plan." /></div> })}
-      {Step({ n: 3, title: `${OUTCOME[score.outcome]}, ${score.total} of 100`, children: <div className="grid gap-6"><ScoreBar parts={score.components} total={score.total} height={56} /><ul className="grid gap-1.5">{score.reasons.map(x => <li key={x}>{x}</li>)}</ul><p className="text-soft">This is how {name} will stand in your record. It cannot be changed afterwards.</p>
-        <Check required checked={sure} onChange={e => setSure(e.target.checked)} label="This is an honest record of the day." /></div> })}
-      <div className="flex flex-wrap gap-2.5 border-t border-line pt-5">{step < 3 ? <button type="button" className="btn btn-now !min-h-13 !px-7 !text-lg max-sm:w-full" onClick={next}>Continue</button> : <Submit className="btn btn-now !min-h-13 !px-7 !text-lg max-sm:w-full" busy="Closing the day">Close the day</Submit>}{step > 0 && <button type="button" className="btn btn-text max-sm:w-full" onClick={() => show(step - 1)}>Back</button>}</div>
-    </Form>
-  </div>;
+const WHY = Object.keys(REASONS), PULLS = ['Nothing', 'Phone', 'Instagram', 'YouTube', 'Games', 'Friends', 'Tiredness'];
+const EMPTY = { sleep: '', pulls: [] as string[], best: '', change: '', hard: false, why: [] as string[], leave: [] as string[] };
+/** The whole review on one page, answered with taps. Nothing has to be written. Answers stay on this device until the day is closed. */
+export function CloseDay({ date, name, next, weights, known, slips }: { date: string; name: string; next: string; weights: Weights; known: string[]; slips: string[] }) {
+  const [v, setV] = useState(EMPTY), router = useRouter(), key = `proofos-review-${date}`, tasks = useDay(), left = tasks.filter(t => !t.late && t.status !== 'completed'), score = computeScore(tasks, v.sleep === '' ? null : +v.sleep, weights);
+  useEffect(() => { try { const old = JSON.parse(localStorage.getItem(key) ?? 'null'); if (old) setV(x => ({ ...x, ...old })); else if (slips.length) setV(x => ({ ...x, pulls: [...new Set(slips)].slice(0, 4) })); } catch { /* storage is off: the page still works */ } }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  const set = (o: Partial<typeof EMPTY>) => setV(x => { const n = { ...x, ...o }; try { localStorage.setItem(key, JSON.stringify(n)); } catch { /* as above */ } return n; });
+  const pull = (p: string) => set({ pulls: p === 'Nothing' ? (v.pulls.includes(p) ? [] : [p]) : v.pulls.includes(p) ? v.pulls.filter(x => x !== p) : [...v.pulls.filter(x => x !== 'Nothing'), p] }), chip = (on: boolean) => `btn btn-sm !min-h-11 !font-medium ${on ? '!border-chalk !bg-raise' : '!border-line text-soft'}`, all = [...new Set([PULLS[0], ...slips, ...known.slice(0, 5), ...PULLS.slice(1)])].slice(0, 9);
+  return <Form op="closeDay" values={{ date, sleep_hours: v.sleep, difficult: v.hard ? 'on' : '', distracted: v.pulls.join(', '), achievement: v.best, change: v.change, reasons: JSON.stringify(v.why.length ? Object.fromEntries(left.map(t => [t.id, v.why.join(', ')])) : {}), next: JSON.stringify(left.filter(t => !v.leave.includes(t.id)).map(t => t.id)) }}
+    onDone={() => { try { localStorage.removeItem(key); } catch { /* as above */ } router.push('/'); }} className="grid gap-10">
+    <header className="grid gap-5"><div className="grid gap-1.5"><h1>Close {name}</h1><p className="text-lg text-soft">{OUTCOME[score.outcome]} as it stands, {score.total} of 100.</p></div><HostBar labels height={52} /></header>
+    <Waiting />
+    {left.length > 0 && <section className="grid gap-4"><div><h2>Not done</h2><ul className="rows">{left.map(t => <li key={t.id} className="flex items-center justify-between gap-4 py-1.5"><strong className="leading-snug font-semibold">{t.title}</strong>
+      <label className="check flex-none"><input type="checkbox" checked={!v.leave.includes(t.id)} onChange={e => set({ leave: e.target.checked ? v.leave.filter(x => x !== t.id) : [...v.leave, t.id] })} /><span><span className="sr-only">Move {t.title} to </span><span className="first-letter:uppercase inline-block">{next}</span></span></label></li>)}</ul></div>
+      <fieldset><legend className="mb-2.5 font-medium">What stopped {left.length === 1 ? 'it' : 'these'}?</legend><div className="flex flex-wrap gap-1.5">{WHY.map(r => <button key={r} type="button" aria-pressed={v.why.includes(r)} className={chip(v.why.includes(r))} onClick={() => set({ why: v.why.includes(r) ? v.why.filter(x => x !== r) : [...v.why, r] })}>{r}</button>)}</div></fieldset></section>}
+    <fieldset><legend className="mb-2.5"><h2>How long did you sleep last night?</h2></legend><div className="flex flex-wrap gap-1.5">{['4', '5', '6', '6.5', '7', '7.5', '8', '8.5', '9', '10'].map(h => <button key={h} type="button" aria-pressed={v.sleep === h} className={chip(v.sleep === h)} onClick={() => set({ sleep: v.sleep === h ? '' : h })}>{h} h</button>)}</div></fieldset>
+    <fieldset><legend className="mb-2.5"><h2>What pulled you away?</h2></legend><div className="flex flex-wrap gap-1.5">{all.map(p => <button key={p} type="button" aria-pressed={v.pulls.includes(p)} className={chip(v.pulls.includes(p))} onClick={() => pull(p)}>{p}</button>)}</div></fieldset>
+    <section className="grid gap-4"><h2>In a few words, if you like</h2><label className="label">Best thing {name}<input className="field" maxLength={300} value={v.best} onChange={e => set({ best: e.target.value })} autoComplete="off" /></label><label className="label">One thing to do differently<input className="field" maxLength={300} value={v.change} onChange={e => set({ change: e.target.value })} autoComplete="off" /></label>
+      <Check checked={v.hard} onChange={e => set({ hard: e.target.checked })} label="It was a difficult day" hint="Illness, family or something else outside your control." /></section>
+    <div className="grid gap-3 border-t border-line pt-5"><ScoreBar parts={score.components} total={score.total} height={22} /><Submit className="btn btn-now !min-h-13 !px-7 !text-lg sm:justify-self-start" busy="Closing">Close the day</Submit><p className="hint">A closed day cannot be changed.</p></div>
+  </Form>;
 }

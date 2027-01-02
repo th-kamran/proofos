@@ -12,6 +12,7 @@ import { requireUser } from '@/lib/session.ts';
 import { getGoals, getReport, type Report } from '@/lib/queries.ts';
 import { findPatterns } from '@/lib/insights.ts';
 import { capacityOf } from '@/lib/ops.ts';
+import { daysOff } from '@/lib/plan.ts';
 import { hasProof, type Score } from '@/lib/score.ts';
 import { PRIORITY } from '@/lib/labels.ts';
 import { between, dayOf, isDay, monthEnd, monthStart, nice, shift, today, weekStart } from '@/lib/dates.ts';
@@ -38,7 +39,7 @@ export default async function Analytics({ searchParams }: { searchParams: Promis
     <header className="grid gap-6"><nav aria-label="Period length" className="seg">{(Object.keys(VIEWS) as View[]).map(k => <Link key={k} href={`/analytics?view=${k}&date=${date}`} scroll={false} aria-current={k === v ? 'page' : undefined}>{VIEWS[k]}</Link>)}</nav>
       <div className="flex items-start justify-between gap-3"><div className="grid gap-2"><h1>{title}</h1>{dates && <p className="text-soft">{dates}</p>}</div>
         <nav aria-label="Move through time" className="-mr-2.5 flex flex-none">{move(shift(from, -1), `Previous ${name}`, 'left')}{move(shift(full, 1), `Next ${name}`, 'right', full >= now)}</nav></div></header>
-    {!r.lockedDays ? <><Empty>No plan was locked in this period, so there is nothing to measure. Analytics only show what you recorded.</Empty>{r.distractions.length > 0 && <Section title="Distractions"><Slips r={r} /></Section>}</> : v === 'day' ? <Day r={r} /> : <Period v={v} r={r} prev={prev!} now={now} first={dayOf(new Date(u.created_at))} />}
+    {!r.lockedDays ? <><Empty>No plan was locked in this period, so there is nothing to measure. Analytics only show what you recorded.</Empty>{r.distractions.length > 0 && <Section title="Distractions"><Slips r={r} /></Section>}</> : v === 'day' ? <Day r={r} /> : <Period v={v} r={r} prev={prev!} now={now} first={dayOf(new Date(u.created_at))} off={daysOff(u.settings)} />}
     {(v === 'month' || v === 'year') && <GoalProgress goals={goals} from={from} to={to} />}
     {r.lockedDays > 0 && v !== 'day' && <Section title={v === 'year' ? 'What the year shows so far' : 'What to work on'} className="max-w-[760px]">{found.length ? <Findings list={found} /> : <Empty>No clear pattern yet. Patterns need several closed days, because one bad day is not a trend.</Empty>}</Section>}
   </div>;
@@ -56,7 +57,7 @@ function Day({ r }: { r: Report }) {
 /** Days that could have been planned. Days before the account existed do not count as unplanned. */
 const daysIn = (r: Report, first: string) => { const start = [first, r.days[0]?.date ?? first].sort()[0]; return between(start > r.from ? start : r.from, r.to) + 1; };
 const kept = (r: Report) => r.settled.filter(t => t.status === 'completed');
-function Period({ v, r, prev, now, first }: { v: View; r: Report; prev: Report; now: string; first: string }) {
+function Period({ v, r, prev, now, first, off }: { v: View; r: Report; prev: Report; now: string; first: string; off: number[] }) {
   const done = kept(r), proven = done.filter(t => hasProof(t as any)).length, closed = r.days.filter(d => d.closed_at).length, span = daysIn(r, first), name = VIEWS[v].toLowerCase(), rate = pct(done.length, r.settled.length), before = pct(kept(prev).length, prev.settled.length), o = r.outcomes;
   const months = v === 'year' ? Array.from({ length: 12 }, (_, i) => `${r.from.slice(0, 5)}${String(i + 1).padStart(2, '0')}`) : [], sum = (l: Report['perDay'], k: 'proven' | 'claimed' | 'open') => l.reduce((a, d) => a + d[k], 0), month = (m: string, o: Intl.DateTimeFormatOptions) => nice(m + '-01', o);
   const label = (d: string) => v === 'week' ? nice(d, { weekday: 'short' }) : nice(d, { day: 'numeric' }), title = (d: string) => nice(d, { weekday: 'long', day: 'numeric', month: 'short' });
@@ -69,7 +70,7 @@ function Period({ v, r, prev, now, first }: { v: View; r: Report; prev: Report; 
       <p className="max-w-[62ch] text-lg text-soft">{closed ? <>That is {rate}%{before != null && (rate === before ? `, the same as the ${name} before` : `, ${rate! > before ? 'up' : 'down'} from ${before}% the ${name} before`)}. </> : 'Commitments count as kept or missed once their day is closed. '}You planned {r.lockedDays} of {span} {span === 1 ? 'day' : 'days'}{closed > 0 && `: ${[[o.victory, 'victory', 'victories'], [o.partial, 'partial', 'partial'], [o.missed, 'missed', 'missed']].filter(x => x[0]).map(([n, a, b]) => `${n} ${n === 1 ? a : b}`).join(', ')}`}. {r.sleep ? `You slept ${r.sleep.avg.toFixed(1)} h on average over ${r.sleep.nights} recorded ${r.sleep.nights === 1 ? 'night' : 'nights'}.` : 'No sleep was recorded.'}</p></div>
     <div className="grid gap-x-16 gap-y-12 lg:grid-cols-2"><Section title={v === 'year' ? 'Commitments by month' : 'Every commitment'}><div className="mb-5"><Legend missed={v !== 'year'} /></div><Stacks data={columns} single={v !== 'year'} /></Section>
       <Section title={v === 'year' ? 'Average score by month' : 'Score by day'}>{scores.some(s => s.score != null) ? <><Note>{v === 'year' ? 'The average of the closed days in each month.' : 'Days without a closed plan are left blank.'} The dashed line is 70, the least a victory needs.</Note><ScorePlot data={scores} name={v === 'year' ? 'Average score' : 'Score'} /></> : <Empty>Scores appear once a day is reviewed and closed.</Empty>}</Section></div>
-    {v === 'year' && <Section title={`Every day of ${r.from.slice(0, 4)}`}><YearMap c={consistency(r.days.map(d => ({ ...d, total: d.score?.total ?? null })), r.from.slice(0, 4), now, first)} table /></Section>}
+    {v === 'year' && <Section title={`Every day of ${r.from.slice(0, 4)}`}><YearMap c={consistency(r.days.map(d => ({ ...d, total: d.score?.total ?? null })), r.from.slice(0, 4), now, first, off)} table /></Section>}
     <Section title="By area"><Areas r={r} /></Section>
     <div className="grid gap-x-16 gap-y-12 lg:grid-cols-2">
       <Section title="Missed commitments">{worst.length ? <><ul className="rows">{worst.slice(0, 8).map(t => <li key={t.id} className="grid grid-cols-[18px_minmax(0,1fr)] gap-x-4 py-3"><Block state="missed" className="mt-[3px]" /><div><p className="font-medium">{t.title}</p><Facts items={[PRIORITY[t.priority], nice(t.date), t.carried > 0 && `Moved ${t.carried} ${t.carried === 1 ? 'time' : 'times'}`]} /></div></li>)}</ul>{worst.length > 8 && <p className="mt-2 text-sm text-soft">The 8 most important of {worst.length}.</p>}</> : <Empty>{closed ? 'None. Every commitment on a closed day was completed.' : 'No day is closed yet.'}</Empty>}</Section>

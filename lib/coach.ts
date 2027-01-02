@@ -7,6 +7,8 @@ import { findPatterns } from './insights.ts';
 import { capacityOf } from './ops.ts';
 import { monthStart, shift, today } from './dates.ts';
 import { UserError } from './errors.ts';
+import { PRIORITY } from './labels.ts';
+import { exams } from './study.ts';
 
 export const coachReady = () => !!(process.env.ANTHROPIC_API_KEY || process.env.ANTHROPIC_AUTH_TOKEN || process.env.ANTHROPIC_PROFILE);
 const MODEL = process.env.COACH_MODEL || 'claude-opus-5-6', PER_DAY = 15, UNUSABLE = 'The coach could not produce a usable review this time. Your records are unaffected. Try again.';
@@ -29,7 +31,7 @@ What the records mean:
 - "claimed" means the person ticked a task as done. It is not proof.
 - "attached" evidence was uploaded, but nobody has checked its contents, and you cannot see the files.
 - "independently_verifiable" means a link opened publicly. It does not show who made it.
-- A day with no locked plan has no data. It does not mean nothing happened.
+- A day with no locked plan has no data. It does not mean nothing happened. A declared day off is not a failure.
 
 Rules:
 - Use only the records in the message. You cannot see anything outside this app. If the data is too thin to judge, say so plainly.
@@ -44,14 +46,15 @@ export async function askCoach(user: Row, kind: 'daily' | 'weekly' | 'monthly' |
   const [{ n }] = await q(`select count(*)::int as n from coach_reports where created_at > now() - interval '24 hours'`); // everyone together, because one key pays for all of them
   if (n >= PER_DAY) throw new UserError(`The coach has answered ${PER_DAY} times in the last 24 hours, which is the limit for this site. Go and execute, then come back.`);
   const to = today(), from = kind === 'daily' ? to : kind === 'monthly' ? monthStart(to) : shift(to, kind === 'weekly' ? -6 : -13);
-  const [r, goals] = await Promise.all([getReport(user.id, from, to), getGoals(user.id)]);
+  const [r, goals, tests] = await Promise.all([getReport(user.id, from, to), getGoals(user.id), exams(user.id, to)]);
   if (!r.lockedDays && !r.distractions.length) throw new UserError('There are no records for this period yet. Lock a plan and work through it first.');
   const evidence = await q('select e.code, e.date, e.kind, e.status, e.description, left(e.body, 400) as excerpt, t.title as task from evidence e left join tasks t on t.user_id = e.user_id and t.id = e.task_id where e.user_id = $1 and e.date between $2 and $3 order by e.date', [user.id, from, to]);
   const records = {
     period: { from, to, today: to }, planning_limit_minutes: capacityOf(user.settings),
-    days: r.days.map(d => ({ date: d.date, plan_locked_at: d.committed_at, outcomes_wanted: d.outcomes, closed: !!d.closed_at, closed_automatically: d.auto_closed, marked_difficult: d.difficult, sleep_hours: d.sleep_hours, result: d.outcome, score: d.score?.total ?? null, review: d.review })),
-    tasks: r.tasks.map(t => ({ date: t.date, title: t.title, definition_of_done: t.done_definition, category: t.category, priority: 'P' + t.priority, main_mission: t.is_main, added_after_plan_was_locked: t.late, times_pushed_forward: t.carried, state: t.status === 'completed' ? 'claimed' : 'not done', evidence: t.level, self_report_agreed: t.self_report_ok, estimated_minutes: t.est_minutes, recorded_minutes: Math.round(t.minutes), notes: t.notes, obstacles: t.obstacles })),
+    days: r.days.map(d => ({ date: d.date, plan_locked_at: d.committed_at, declared_day_off: d.rest, outcomes_wanted: d.outcomes, closed: !!d.closed_at, closed_automatically: d.auto_closed, marked_difficult: d.difficult, sleep_hours: d.sleep_hours, result: d.outcome, score: d.score?.total ?? null, review: d.review })),
+    tasks: r.tasks.map(t => ({ date: t.date, title: t.title, definition_of_done: t.done_definition, category: t.category, priority: PRIORITY[t.priority].toLowerCase(), main_task: t.is_main, added_after_plan_was_locked: t.late, times_pushed_forward: t.carried, state: t.status === 'completed' ? 'claimed' : 'not done', evidence: t.level, self_report_agreed: t.self_report_ok, estimated_minutes: t.est_minutes, recorded_minutes: Math.round(t.minutes), notes: t.notes, obstacles: t.obstacles })),
     evidence, distractions: r.distractions.map(d => ({ date: d.date, kind: d.kind, what: d.what, minutes_estimated_by_person: d.minutes, planned_minutes: d.planned_minutes, avoided: d.avoided, why: d.why })),
+    exams_ahead: tests.map(e => ({ title: e.title, date: e.date, date_is_a_guess: e.expected })),
     goals: goals.filter(g => g.status === 'active').map(g => ({ level: g.level, title: g.title, due: g.due_date, measure: g.metric_name && { name: g.metric_name, start: g.metric_start, now: g.current, target: g.metric_target }, linked_tasks_done: g.done, with_evidence: g.proven })),
     calculated_patterns: findPatterns(r, capacityOf(user.settings)).map(f => f.fact.replaceAll('\u00a0', ' ')),
   };

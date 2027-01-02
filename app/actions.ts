@@ -5,10 +5,13 @@ import { revalidatePath } from 'next/cache';
 import { ZodError } from 'zod';
 import * as A from '@/lib/auth.ts';
 import * as O from '@/lib/ops.ts';
+import * as P from '@/lib/plan.ts';
+import * as S from '@/lib/study.ts';
 import { askCoach } from '@/lib/coach.ts';
 import { loadStarter } from '@/lib/starter.ts';
 import { UserError } from '@/lib/errors.ts';
 import { clearSession, requireUser, sessionToken, setSession } from '@/lib/session.ts';
+import { shift, today } from '@/lib/dates.ts';
 import type { Row } from '@/lib/db.ts';
 
 export type Result = { ok: boolean; message: string };
@@ -32,15 +35,27 @@ export async function enter(mode: 'in' | 'up' | 'code' | 'reset', fd: FormData):
 export async function leave() { const t = await sessionToken(); if (t) await A.signOut(t); await clearSession(); redirect('/login'); }
 
 const ops: Record<string, (u: Row, f: Row, fd: FormData) => Promise<string | void>> = {
-  saveTask: async (u, f) => { await O.saveTask(u.id, f.date, f, f.id || undefined); return 'Task saved.'; },
+  saveTask: async (u, f) => { const id = await O.saveTask(u.id, f.date, f, f.id || undefined); if (f.repeat != null) await P.repeat(u.id, id, f.repeat); return f.quiet ? '' : 'Saved.'; },
   deleteTask: async (u, f) => { await O.deleteTask(u.id, f.id); },
-  carryTask: async (u, f) => { await O.carryTask(u.id, f.id, f.date); return 'Added to this plan.'; },
-  repeatTask: async (u, f) => { await O.repeatTask(u.id, f.id, f.date); return 'Added to this plan.'; },
-  letGo: async (u, f) => { await O.letGo(u.id, f.id, f.reason); return 'Let go. The day it was missed keeps its record.'; },
+  carryTask: async (u, f) => { await P.carry(u.id, f.id, f.date); },
+  repeatTask: async (u, f) => { await O.repeatTask(u.id, f.id, f.date); },
+  samePlan: async (u, f) => { const n = await P.samePlan(u.id, f.from, f.date); return n ? '' : 'Nothing from that day fits any more.'; },
+  letGo: async (u, f) => { await O.letGo(u.id, f.id, f.reason); },
+  dropAll: async (u, f) => { await P.dropAll(u.id, f.ids); return 'Dropped. The days they were missed keep their record.'; },
+  unlockPlan: async (u, f) => { await P.unlockDay(u.id, f.date); },
+  repeat: async (u, f) => { await P.repeat(u.id, f.id, f.days); return +f.days ? 'It is now in your plan on those days by itself.' : 'It no longer repeats.'; },
+  stopRoutine: async (u, f) => { await P.stopRoutine(u.id, f.id); return 'Stopped. What is already planned stays.'; },
+  setRest: async (u, f) => { await P.setRest(u.id, f.from, f.to, f.kind); },
+  saveDaysOff: async (u, _f, fd) => { await P.saveDaysOff(u.id, fd.getAll('day')); return 'Saved.'; },
+  planRevisit: async (u, f) => { await S.planRevisit(u.id, f.id, f.date); },
+  endRevisit: async (u, f) => { await S.endRevisit(u.id, f.id); },
+  bringBack: async (u, f) => { await S.bringBack(u.id, f.id); return 'It comes back in 2 days as a test, then after 7, 21 and 60.'; },
+  saveExam: async (u, f) => { await S.saveExam(u.id, f); return 'Saved.'; },
+  deleteExam: async (u, f) => { await S.deleteExam(u.id, f.id); },
   savePlan: async (u, f, fd) => { await O.savePlan(u.id, f.date, { outcomes: fd.getAll('outcome'), commitments: f.commitments }); return 'Outcomes saved.'; },
   lockPlan: async (u, f, fd) => {
-    await O.savePlan(u.id, f.date, { outcomes: fd.getAll('outcome'), commitments: f.commitments });
-    await O.commitDay(u.id, f.date); return 'Plan locked. Now do the work.';
+    if (fd.has('outcome')) await O.savePlan(u.id, f.date, { outcomes: fd.getAll('outcome'), commitments: f.commitments });
+    await O.commitDay(u.id, f.date);
   },
   startTask: async (u, f) => { await O.startTask(u.id, f.id); },
   pauseTask: async (u, f) => { await O.pauseTask(u.id, f.id); },
@@ -53,7 +68,10 @@ const ops: Record<string, (u: Row, f: Row, fd: FormData) => Promise<string | voi
     return `${r.unproven || f.kind === 'manual' ? 'Saved' : 'Proof saved'} as ${r.code}.${r.unproven ? ' The page did not open for everyone, so it only counts as your own record. Add a screenshot to prove it.' : ''}${r.after ? ' The day was already closed, so its score stays the same.' : ''}`;
   },
   removeEvidence: async (u, f) => { await O.removeEvidence(u.id, f.id); },
-  closeDay: async (u, f) => { await O.closeDay(u.id, f.date, f); },
+  closeDay: async (u, f) => {
+    await O.closeDay(u.id, f.date, f); const to = f.date === today() ? shift(f.date, 1) : today(); let ids: unknown = []; try { ids = JSON.parse(f.next || '[]'); } catch { /* nothing to move */ }
+    for (const id of Array.isArray(ids) ? ids.slice(0, 8) : []) await P.carry(u.id, id, to).catch(e => { if (!(e instanceof UserError)) throw e; }); // a full or locked day takes no more
+  },
   logDistraction: async (u, f) => { await O.logDistraction(u.id, f); return 'Logged.'; },
   removeDistraction: async (u, f) => { await O.removeDistraction(u.id, f.id); },
   saveGoal: async (u, f) => { await O.saveGoal(u.id, f, f.id || undefined); return 'Goal saved.'; },
